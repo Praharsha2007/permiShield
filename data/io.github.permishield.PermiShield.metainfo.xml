@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.permishield.PermiShield</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>LGPL-2.1-or-later</project_license>
+  <name>PermiShield</name>
+  <summary>Diagnose and fix Flatpak permissions without lying</summary>
+  <description>
+    <p>
+      PermiShield helps you find out why a Flatpak app cannot see your controller,
+      microphone, camera, USB device, or files — and fix it with an honest preview
+      of the exact command and its tradeoffs.
+    </p>
+    <ul>
+      <li>Audit declared permissions versus user overrides in plain language.</li>
+      <li>Probe the host and the live sandbox before guessing.</li>
+      <li>Preview the exact flatpak override command before applying, with one-click undo.</li>
+      <li>Display all unmapped permissions raw and read-only.</li>
+    </ul>
+  </description>
+  <launchable type="desktop-id">io.github.permishield.PermiShield.desktop</launchable>
+  <url type="homepage">https://github.com/permishield/permishield</url>
+  <developer id="io.github.permishield">
+    <name>PermiShield Contributors</name>
+  </developer>
+  <content_rating type="oars-1.1" />
+  <releases>
+    <release version="0.1.0" date="2026-12-02">
+      <description>
+        <p>Initial release with appcaps CLI, GTK4/libadwaita audit UI, host and sandbox probe, and reversible override writes.</p>
+      </description>
+    </release>
+  </releases>
+</component>

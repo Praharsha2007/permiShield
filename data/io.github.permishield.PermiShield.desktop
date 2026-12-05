@@ -1,0 +1,10 @@
+[Desktop Entry]
+Name=PermiShield
+Comment=Diagnose and fix Flatpak permissions honestly
+Exec=permishield
+Icon=io.github.permishield.PermiShield
+Terminal=false
+Type=Application
+Categories=System;Security;GTK;
+Keywords=flatpak;permissions;sandbox;override;gamepad;microphone;camera;
+StartupNotify=true
