@@ -114,7 +114,7 @@ cargo run --bin appcaps -- list        # headless CLI
 On Arch Linux:
 
 ```bash
-sudo pacman -S --needed base-devel gtk4 libadwaita flatpak bubblewrap
+sudo pacman -S --needed base-devel rust gtk4 libadwaita flatpak bubblewrap
 ```
 
 ## Usage
@@ -362,7 +362,7 @@ desktop-file-validate data/io.github.permishield.PermiShield.desktop
 appstreamcli validate --no-net data/io.github.permishield.PermiShield.metainfo.xml
 ```
 
-The included packaging files are ready for packagers; no binary packages are published yet.
+These files are provided for packagers; no binary packages are published yet.
 
 ## Contributing
 
