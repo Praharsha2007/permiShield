@@ -73,11 +73,21 @@ pub fn inspect_app(app_id: &str) -> Result<AppAudit, BackendError> {
     let declared = read_declared_permissions(app_id)?;
     let global_override = read_override_keyfile("global")?;
     let user_override = read_override_keyfile(app_id)?;
-    let audit = diff_permissions(
+    let mut audit = diff_permissions(
         &declared,
         global_override.as_ref(),
         user_override.as_ref(),
     );
+    if flatpak::read_portal_camera_permission(app_id).as_deref() == Some("yes") {
+        if let Some(cam) = audit.capabilities.iter_mut().find(|c| c.def.id == "camera") {
+            if !matches!(
+                cam.state,
+                diff::CapabilityState::GrantedByManifest | diff::CapabilityState::GrantedByOverride
+            ) {
+                cam.state = diff::CapabilityState::GrantedByOverride;
+            }
+        }
+    }
     Ok(audit)
 }
 
