@@ -35,6 +35,15 @@
 - [x] Unified `list_all_apps()` / `inspect_entry()` in `appcaps` core, CLI (`list`, `show`, `probe`, `grant`, `revoke`), and GTK4 UI (`AUR` badges + `bwrap` command preview + Undo)
 - [x] Tests for `pacman -Qm` parsing, `bwrap` arg/script generation, snapshot restore, and real `list_aur_packages()` execution (10/10 tests passing)
 
+## Differentiator: Version-aware grants & layered diagnosis — DONE
+- [x] Capability table stores ordered `GrantOption`s with `min_flatpak` gates: narrow `--device=input` (≥1.15.6) and `--device=usb` (≥1.15.11), with `--device=all` only as an explicit version fallback
+- [x] `grants` module ([crates/appcaps/src/grants.rs](crates/appcaps/src/grants.rs)): parse/detect the installed Flatpak version, resolve the narrowest working grant, and explain fallbacks
+- [x] `diagnose` module ([crates/appcaps/src/diagnose.rs](crates/appcaps/src/diagnose.rs)): layered host → udev → host-access → sandbox → app/library diagnosis with `Fixable`, `AlreadyAccessible`, `NotFixable`, `Inconclusive` verdicts
+- [x] CLI: `appcaps resolve` and `appcaps diagnose`; `grant` defaults to the minimal grant and `--coarse` forces the legacy flag; `revoke` keeps the broad flag so it cannot silently fail
+- [x] GTK4 UI: "Diagnose" button renders the layered report; grant confirmation previews the narrowest resolved command plus the version note
+- [x] Tests: version parsing, modern/old fallback resolution, minimal-flag presence in `flatpak override --help`, and plan-matches-resolution (20 tests passing)
+- [x] README updated: corrected the "all-or-nothing" claim, added "How it differs", version-aware capability table, and the new CLI verbs
+
 ## Milestone 5: Polish & Packaging — PARTIAL (files & validation ready)
 - [x] Desktop entry ([data/io.github.permishield.PermiShield.desktop](data/io.github.permishield.PermiShield.desktop)) validated with `desktop-file-validate`
 - [x] AppStream metainfo ([data/io.github.permishield.PermiShield.metainfo.xml](data/io.github.permishield.PermiShield.metainfo.xml)) validated with `appstreamcli validate --no-net`

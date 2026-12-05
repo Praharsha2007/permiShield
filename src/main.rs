@@ -4,14 +4,15 @@ use std::sync::mpsc;
 use std::time::Duration;
 
 use appcaps::aur::{
-    apply_aur_plan, plan_aur_toggle, probe_aur_capability, restore_aur_snapshot,
+    apply_aur_plan, plan_aur_toggle, restore_aur_snapshot,
 };
 use appcaps::cli::{origin_label, state_label};
+use appcaps::diagnose::{Verdict, diagnose_capability};
 use appcaps::diff::{AppAudit, CapabilityState, RawOrigin};
 use appcaps::override_write::{
-    apply_override_plan, plan_capability_toggle, restore_override_snapshot,
+    apply_override_plan, plan_capability_grant_minimal, plan_capability_toggle,
+    restore_override_snapshot,
 };
-use appcaps::probe::{ProbeVerdict, probe_capability};
 use appcaps::{AppEntry, BackendKind, inspect_entry, list_all_apps};
 use gtk4::glib;
 use gtk4::prelude::*;
@@ -178,6 +179,10 @@ impl PreparedPlan {
                     p.precision,
                     p.also_grants.join(", ")
                 );
+                if let Some(note) = &p.version_note {
+                    body.push_str("\n\n");
+                    body.push_str(note);
+                }
                 if let Some(note) = &p.shared_flag_note {
                     body.push_str("\n\n");
                     body.push_str(note);
@@ -214,6 +219,12 @@ fn show_confirm_dialog(
     desired_enable: bool,
 ) {
     let plan = match app.backend {
+        BackendKind::Flatpak if desired_enable => {
+            let Ok((p, _resolution)) = plan_capability_grant_minimal(&app.id, cap_id) else {
+                return;
+            };
+            PreparedPlan::Flatpak(p)
+        }
         BackendKind::Flatpak => {
             let Ok(p) = plan_capability_toggle(&app.id, cap_id, desired_enable) else {
                 return;
@@ -454,7 +465,7 @@ fn populate_detail_box(
         .build();
 
     let probe_output_label = gtk4::Label::new(Some(
-        "Click \"Test Access\" on any capability to probe the host and sandbox.",
+        "Click \"Diagnose\" on any capability to walk host → udev → user access → sandbox → app/library.",
     ));
     probe_output_label.set_xalign(0.0);
     probe_output_label.set_wrap(true);
@@ -475,7 +486,7 @@ fn populate_detail_box(
             state_label(cap.state),
             &["state-pill", state_css_class(cap.state)],
         );
-        let test_btn = gtk4::Button::with_label("Test Access");
+        let test_btn = gtk4::Button::with_label("Diagnose");
         test_btn.set_valign(gtk4::Align::Center);
         test_btn.add_css_class("flat");
 
@@ -493,15 +504,13 @@ fn populate_detail_box(
 
         test_btn.connect_clicked(move |btn| {
             btn.set_sensitive(false);
-            btn.set_label("Probing…");
+            btn.set_label("Diagnosing…");
             let app_id_bg = app_id.clone();
+            let app_id_label = app_id.clone();
             let (tx, rx) = mpsc::channel();
             std::thread::spawn(move || {
-                let report = match backend {
-                    BackendKind::Flatpak => probe_capability(&app_id_bg, cap_id),
-                    BackendKind::Aur => probe_aur_capability(&app_id_bg, cap_id),
-                };
-                let _ = tx.send(report);
+                let diagnosis = diagnose_capability(backend, &app_id_bg, cap_id);
+                let _ = tx.send(diagnosis);
             });
 
             let btn_weak = btn.downgrade();
@@ -509,27 +518,45 @@ fn populate_detail_box(
             let row_ref = row_ref.clone();
             let base_subtitle = base_subtitle.clone();
             glib::timeout_add_local(Duration::from_millis(50), move || {
-                let Ok(report) = rx.try_recv() else {
+                let Ok(diagnosis) = rx.try_recv() else {
                     return glib::ControlFlow::Continue;
                 };
                 if let Some(btn) = btn_weak.upgrade() {
                     btn.set_sensitive(true);
-                    btn.set_label("Test Access");
+                    btn.set_label("Diagnose");
                 }
-                let verdict_text = match &report.verdict {
-                    ProbeVerdict::HostMissing(m) => format!("Host missing: {m}"),
-                    ProbeVerdict::AccessibleInSandbox(m) => format!("Accessible: {m}"),
-                    ProbeVerdict::BlockedInSandbox(m) => format!("Blocked in sandbox: {m}"),
-                    ProbeVerdict::SandboxShellUnavailable(m) => {
-                        format!("Shell unavailable: {m}")
-                    }
+                let Some(diag) = diagnosis else {
+                    probe_label.set_text(&format!("[{cap_name}] Unknown capability."));
+                    return glib::ControlFlow::Break;
                 };
-                let updated_sub = format!("{base_subtitle}\nProbe: {verdict_text}");
+
+                let mut lines = String::new();
+                for finding in &diag.findings {
+                    lines.push_str(&format!(
+                        "[{:<11}] {:<9} {}\n",
+                        finding.layer,
+                        finding.status.label(),
+                        finding.detail
+                    ));
+                }
+
+                let verdict_text = match &diag.verdict {
+                    Verdict::Fixable { resolution } => format!(
+                        "FIXABLE — smallest grant: flatpak override --user {} {}  ({}; {})",
+                        resolution.flags().join(" "),
+                        app_id_label,
+                        resolution.option.precision,
+                        resolution.option.label
+                    ),
+                    Verdict::AlreadyAccessible => {
+                        "ALREADY ACCESSIBLE — the sandbox already exposes this.".to_string()
+                    }
+                    Verdict::NotFixable(msg) => format!("NOT FIXABLE BY A GRANT — {msg}"),
+                    Verdict::Inconclusive(msg) => format!("INCONCLUSIVE — {msg}"),
+                };
+                let updated_sub = format!("{base_subtitle}\nDiagnosis: {verdict_text}");
                 row_ref.set_subtitle(&glib::markup_escape_text(&updated_sub));
-                probe_label.set_text(&format!(
-                    "[{cap_name}] {verdict_text}\nHost: {}\nCommand: {}\nSandbox: {}",
-                    report.host_detail, report.command_run, report.sandbox_detail
-                ));
+                probe_label.set_text(&format!("[{cap_name}] {verdict_text}\n{lines}"));
                 glib::ControlFlow::Break
             });
         });

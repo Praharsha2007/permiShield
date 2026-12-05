@@ -9,10 +9,69 @@ use appcaps::capabilities::{CAPABILITIES, Precision};
 use appcaps::diff::{CapabilityState, RawOrigin, diff_permissions};
 use appcaps::flatpak::{list_apps, parse_app_list};
 use appcaps::keyfile::Keyfile;
+use appcaps::capabilities::FlatpakVersion;
+use appcaps::grants::detect_flatpak_version;
 use appcaps::override_write::{
-    OverrideSnapshot, plan_capability_toggle, restore_override_snapshot,
+    OverrideSnapshot, plan_capability_grant_minimal, plan_capability_toggle,
+    restore_override_snapshot,
 };
 use appcaps::probe::{ProbeVerdict, classify_sandbox_output, probe_host};
+
+#[test]
+fn all_minimal_grant_flags_exist_in_flatpak_override_help() {
+    let output = Command::new("flatpak")
+        .args(["override", "--help"])
+        .output()
+        .expect("failed to execute `flatpak override --help`");
+    assert!(output.status.success());
+    let help_text = String::from_utf8_lossy(&output.stdout);
+
+    for cap in CAPABILITIES {
+        for option in cap.minimal_grants {
+            for flag in option.flags {
+                let option_prefix = flag
+                    .split_once('=')
+                    .map(|(k, _)| format!("{k}="))
+                    .unwrap_or_else(|| (*flag).to_string());
+                assert!(
+                    help_text.contains(&option_prefix),
+                    "minimal flag `{flag}` (prefix `{option_prefix}`) for `{}` not found in `flatpak override --help`",
+                    cap.id
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn minimal_grant_plan_matches_version_resolution() {
+    let version = detect_flatpak_version();
+    for cap in CAPABILITIES {
+        let (plan, resolution) =
+            plan_capability_grant_minimal("org.example.App", cap.id).unwrap();
+        assert_eq!(resolution.capability_id, cap.id);
+        assert!(
+            plan.command_display.contains(&resolution.flags().join(" ")),
+            "plan `{}` should contain resolved flags `{}`",
+            plan.command_display,
+            resolution.flags().join(" ")
+        );
+        assert!(plan.version_note.is_some());
+    }
+
+    // On a Flatpak new enough for the narrow input grant, we must not fall back
+    // to the broad `--device=all` for controllers.
+    let modern = version
+        .map(|v| v >= FlatpakVersion::new(1, 15, 6))
+        .unwrap_or(false);
+    if modern {
+        let (plan, resolution) =
+            plan_capability_grant_minimal("org.example.App", "gamepads").unwrap();
+        assert!(!resolution.fallback);
+        assert!(plan.command_display.contains("--device=input"));
+        assert!(!plan.command_display.contains("--device=all"));
+    }
+}
 
 #[test]
 fn all_emitted_override_flags_exist_in_flatpak_override_help() {

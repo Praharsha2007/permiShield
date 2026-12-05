@@ -2,8 +2,9 @@ use std::fs;
 use std::path::PathBuf;
 use std::process::Command;
 
-use crate::capabilities::{CAPABILITIES, Precision};
+use crate::capabilities::{CAPABILITIES, CapabilityDef, Precision};
 use crate::flatpak::{BackendError, read_portal_camera_permission, user_overrides_dir};
+use crate::grants::{GrantResolution, detect_flatpak_version, resolve_grant};
 
 /// Exact, reviewable plan for a `flatpak override --user` write.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -22,6 +23,8 @@ pub struct OverridePlan {
     pub command_display: String,
     /// Note when revoking `--device=all` also affects sibling device capabilities.
     pub shared_flag_note: Option<String>,
+    /// Explanation of a version-aware grant choice (why this flag, or why it fell back).
+    pub version_note: Option<String>,
 }
 
 /// Snapshot of `~/.local/share/flatpak/overrides/<appid>` taken right before a write.
@@ -42,22 +45,25 @@ fn negate_flag(flag: &str) -> String {
     }
 }
 
-/// Build an exact `OverridePlan` for enabling or disabling one of the 6 capabilities.
-pub fn plan_capability_toggle(
+fn build_override_plan(
     app_id: &str,
-    capability_id: &str,
+    cap: &'static CapabilityDef,
     enable: bool,
-) -> Result<OverridePlan, String> {
-    let Some(cap) = CAPABILITIES.iter().find(|c| c.id == capability_id) else {
-        return Err(format!("Unknown capability id: {capability_id}"));
+    flags: Vec<String>,
+    precision: Precision,
+    also_grants: &'static [&'static str],
+    version_note: Option<String>,
+) -> OverridePlan {
+    let shared_flag_note = if !enable && flags.iter().any(|f| f == "--nodevice=all") {
+        Some(
+            "Note: `--nodevice=all` revokes shared device access used by Gamepads / controllers, Camera, and USB / serial devices."
+                .to_string(),
+        )
+    } else {
+        None
     };
 
     let mut args = vec!["override".to_string(), "--user".to_string()];
-    let flags: Vec<String> = if enable {
-        cap.override_flags.iter().map(|f| (*f).to_string()).collect()
-    } else {
-        cap.override_flags.iter().map(|f| negate_flag(f)).collect()
-    };
     args.extend(flags);
     args.push(app_id.to_string());
 
@@ -78,27 +84,78 @@ pub fn plan_capability_toggle(
         None => format!("flatpak {}", args.join(" ")),
     };
 
-    let shared_flag_note = if !enable && cap.override_flags.contains(&"--device=all") {
-        Some(
-            "Note: `--nodevice=all` revokes shared device access used by Gamepads / controllers, Camera, and USB / serial devices."
-                .to_string(),
-        )
-    } else {
-        None
-    };
-
-    Ok(OverridePlan {
+    OverridePlan {
         app_id: app_id.to_string(),
         capability_id: cap.id,
         capability_name: cap.name,
         enable,
-        precision: cap.precision,
-        also_grants: cap.also_grants,
+        precision,
+        also_grants,
         args,
         portal_args,
         command_display,
         shared_flag_note,
-    })
+        version_note,
+    }
+}
+
+/// Build an exact, coarse (always-supported) `OverridePlan` for a capability toggle.
+///
+/// This keeps the historical `--device=all` behaviour. Prefer
+/// [`plan_capability_grant_minimal`] when granting.
+pub fn plan_capability_toggle(
+    app_id: &str,
+    capability_id: &str,
+    enable: bool,
+) -> Result<OverridePlan, String> {
+    let Some(cap) = CAPABILITIES.iter().find(|c| c.id == capability_id) else {
+        return Err(format!("Unknown capability id: {capability_id}"));
+    };
+
+    let flags: Vec<String> = if enable {
+        cap.override_flags.iter().map(|f| (*f).to_string()).collect()
+    } else {
+        cap.override_flags.iter().map(|f| negate_flag(f)).collect()
+    };
+
+    Ok(build_override_plan(
+        app_id,
+        cap,
+        enable,
+        flags,
+        cap.precision,
+        cap.also_grants,
+        None,
+    ))
+}
+
+/// Build a *minimal* grant plan, choosing the narrowest flag that the installed
+/// Flatpak version understands. This is the version-aware path that avoids
+/// `--device=all` on modern Flatpak.
+pub fn plan_capability_grant_minimal(
+    app_id: &str,
+    capability_id: &str,
+) -> Result<(OverridePlan, GrantResolution), String> {
+    let Some(cap) = CAPABILITIES.iter().find(|c| c.id == capability_id) else {
+        return Err(format!("Unknown capability id: {capability_id}"));
+    };
+
+    let resolution = resolve_grant(cap, detect_flatpak_version());
+    let flags: Vec<String> = resolution
+        .flags()
+        .iter()
+        .map(|flag| (*flag).to_string())
+        .collect();
+    let plan = build_override_plan(
+        app_id,
+        cap,
+        true,
+        flags,
+        resolution.option.precision,
+        resolution.option.also_grants,
+        Some(resolution.note.clone()),
+    );
+    Ok((plan, resolution))
 }
 
 /// Snapshot the user override file for `app_id` before modifying it.

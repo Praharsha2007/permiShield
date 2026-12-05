@@ -1,8 +1,10 @@
 pub mod aur;
 pub mod capabilities;
 pub mod cli;
+pub mod diagnose;
 pub mod diff;
 pub mod flatpak;
+pub mod grants;
 pub mod keyfile;
 pub mod override_write;
 pub mod probe;

@@ -2,7 +2,7 @@
 
 **Find out why a Flatpak app can't see your controller, mic, camera, or files — and fix it in one click, without lying to you.**
 
-> Status: alpha — `appcaps` CLI, GTK4/libadwaita UI, Flatpak & AUR (`bwrap`) backends, sandbox probe, and undoable writes are implemented.
+> Status: alpha — `appcaps` CLI, GTK4/libadwaita UI, Flatpak & AUR (`bwrap`) backends, version-aware minimal grants, layered sandbox diagnosis, and undoable writes are implemented.
 
 ---
 
@@ -12,13 +12,13 @@ You install Godot from the software centre. It launches from the app menu like a
 
 The controller works in the browser hardware tester. It works in system settings. It doesn't work in Godot.
 
-After an hour of searching you find the answer: Godot was installed as a Flatpak, and sandboxes can't see `/dev/input`. The fix is
+After an hour of searching you find the answer: Godot was installed as a Flatpak, and sandboxes can't see `/dev/input`. The advice you find is usually:
 
 ```
 flatpak override --user --device=all org.godotengine.Godot
 ```
 
-You didn't know it was a Flatpak. You didn't know the app ID. And nothing told you what that command actually opened.
+That works — but on newer Flatpak a narrower `--device=input` exists, and the forum answer never mentions it. You didn't know it was a Flatpak. You didn't know the app ID. And nothing told you what that command actually opened.
 
 ## The trap
 
@@ -28,23 +28,28 @@ The obvious solution is a permissions dashboard with a switch labelled *Allow Ga
 | --- | --- | --- | --- |
 | Model | deny-by-default flags, freely overridable | capability graph: plugs ↔ slots | runtime, per-action consent |
 | State lives in | `~/.local/share/flatpak/overrides/<appid>` | snapd connection state (root/polkit) | permission store |
-| "Gamepads" means | `--device=all` → **also webcam, `/dev/kvm`, USB, hidraw** | `joystick` plug (exact) | doesn't exist |
+| "Gamepads" means | `--device=input` on Flatpak ≥1.15.6; `--device=all` (→ also webcam, `/dev/kvm`, USB, hidraw) only as a fallback | `joystick` plug (exact) | doesn't exist |
 | Revocable? | yes, arbitrarily | only disconnect; `snap refresh` may re-connect | yes, at runtime |
 | Blast radius of one toggle | large | small | n/a |
 
-Flatpak's device control is effectively all-or-nothing (`dri`, `kvm`, `shm`, `all` — there is no clean "input only"). The technically correct fix for a controller is the same flag that opens your webcam.
+Flatpak's device control used to be effectively all-or-nothing (`dri`, `kvm`, `shm`, `all`). Newer Flatpak added `--device=input` (1.15.6+) and `--device=usb` (1.15.11+), but most guides and tools still reach for `--device=all` — and on older systems that is genuinely the only choice. The correct fix depends on the Flatpak version in front of you, and almost nothing tells you which flags that version understands.
 
-So a toggle isn't the product. **Making the tradeoff visible is the product.**
+So a toggle isn't the product. **Choosing the narrowest grant your system can actually honour — and making the tradeoff visible — is the product.**
 
 ## What it does
 
-Three verbs, in order of importance:
+Four verbs, in order of importance:
 
 1. **Audit.** One honest, read-only view of what a Flatpak app can actually reach — declared permissions versus your overrides, in plain language.
-2. **Diagnose.** Probe the *host* first (is the device even present? is `/dev/hidraw*` readable?), then probe *inside the running sandbox*. Report a verdict instead of a guess. This is the part nothing else does, and it still tells the truth when the capability table is stale.
-3. **Fix.** One toggle. The exact command is rendered before it is applied, it can be copied out, and it is reversible.
+2. **Diagnose.** Walk the stack: host presence, `/run/udev`, whether *your user* can read the node, the live sandbox, and the app/library behaviour. Report which layer blocks and whether a grant can even help — including "no grant will fix this."
+3. **Resolve.** Pick the narrowest grant the installed Flatpak actually understands (`--device=input` / `--device=usb` where available, `--device=all` only as a version fallback) and explain the choice.
+4. **Fix.** One toggle. The exact command is rendered before it is applied, it can be copied out, and it is reversible.
 
 The escape hatch is the point. When this tool falls behind, you are never stuck — the raw command is on screen. That is what separates it from a GUI that quietly rots.
+
+## How it differs
+
+Flatseal and the KDE permission KCM edit Flatpak permissions; they do not diagnose a running sandbox and do not choose a grant based on your Flatpak version. Bubblejail, SAM and bubbler sandbox native and AppImage apps with `bwrap`; they do not unify Flatpak and AUR packages behind one headless core. PermiShield is the diagnostic layer plus the AUR path: it names the blocking layer, resolves the narrowest grant your system can honour, and says plainly when no grant can fix the problem.
 
 ## The demo
 
@@ -56,18 +61,18 @@ The whole project exists to make this 60 seconds possible:
 4. Flip *Gamepads / Controllers*. The confirmation shows:
 
    ```
-   flatpak override --user --device=all org.godotengine.Godot
+   flatpak override --user --device=input org.godotengine.Godot
    ```
 
-   with the caveat: *also grants webcam, `/dev/kvm`, USB and raw HID.*
+   with the note: *smallest grant for Flatpak 1.18.4 — also exposes keyboard/mouse event nodes your user can read. If the app still can't see the pad, add `--filesystem=/run/udev:ro`.*
 
 5. Restart Godot. The controller works.
 
-Step 4 is the part no existing tool does. It tells you what it is about to give away.
+Step 4 is the part most permission tools skip: it picks the narrowest flag *your* Flatpak actually understands, and tells you what it gives away. On an older Flatpak it falls back to `--device=all` and says so.
 
 ## Scope
 
-**In:** Flatpak and Arch Linux AUR packages (`bwrap` wrappers). Six capabilities. Read-only audit, static overrides / `bwrap` profiles, and the sandbox probe.
+**In:** Flatpak and Arch Linux AUR packages (`bwrap` wrappers). Six capabilities. Read-only audit, version-aware minimal grants, layered diagnosis, static overrides / `bwrap` profiles, and the sandbox probe.
 
 **Out, deliberately:**
 
@@ -84,16 +89,18 @@ Cutting Snap and portals *is* the design argument. A tool that claims unified co
 
 ## Capabilities
 
-Each row carries a **precision** label. Coarse grants spell out what else they open.
+Each row carries a **precision** label. Coarse grants spell out what else they open. The **grant** column shows the narrowest option, with the version at which it becomes available; older Flatpak falls back to the broad flag.
 
-| Capability | Flatpak override | Precision | Also grants |
+| Capability | Smallest Flatpak grant | Precision | Also grants |
 | --- | --- | --- | --- |
-| Gamepads / controllers | `--device=all` | coarse | webcam, `/dev/kvm`, USB, raw HID |
+| Gamepads / controllers | `--device=input` (≥1.15.6), else `--device=all` | fine / coarse fallback | keyboard/mouse event nodes your user can read; the fallback also opens webcam, `/dev/kvm`, USB, raw HID |
 | Microphone | `--socket=pulseaudio` | coarse | speaker output, monitor sources |
-| Camera | `--device=all` | coarse | controllers, `/dev/kvm`, USB |
-| USB / serial devices | `--device=all` + `--filesystem=/dev/bus/usb` | coarse | controllers, webcam, `/dev/kvm` |
+| Camera | `--device=all` (no narrow static device grant; the Camera portal is the precise path and is out of scope) | coarse | controllers, `/dev/kvm`, USB |
+| USB / serial devices | `--device=usb` (≥1.15.11), else `--device=all` + `--filesystem=/dev/bus/usb` | fine / coarse fallback | `/dev/bus/usb` raw access your user can read; the fallback also opens controllers, webcam, `/dev/kvm` |
 | Files in home | `--filesystem=home` | fine | entire home directory |
 | Files on the host | `--filesystem=host` | coarse | everything except system paths |
+
+Some udev/Chromium-based apps also need `--filesystem=/run/udev:ro`; the resolver surfaces that as a *companion* but does not apply it by default, so the smallest grant stays the default.
 
 Anything outside this table — `--env`, `--allow=`, exotic sockets — is displayed verbatim from the manifest or override file and is read-only. No invented labels, ever.
 
@@ -102,15 +109,16 @@ Anything outside this table — `--env`, `--allow=`, exotic sockets — is displ
 ```
                  ┌────────────────────────────┐
                  │   GTK4 + libadwaita UI     │
-                 │  audit · diagnose · fix    │
+                 │ audit·diagnose·resolve·fix │
                  └─────────────┬──────────────┘
                                │
                  ┌─────────────▼──────────────┐
                  │      appcaps core          │
                  │  capability table (data)   │
+                 │  version-aware resolver    │
                  │  flatpak + aur/bwrap       │
                  │  effective-state diff      │
-                 │  sandbox probe             │
+                 │  layered diagnosis + probe │
                  └─────────────┬──────────────┘
                                │
            flatpak CLI · bwrap · overrides · /dev
@@ -138,6 +146,8 @@ flatpak run --command=sh --devel <appid> -c 'ls /dev/input; ls /dev/hidraw*'
 
 `--devel` is often required for tools that live in the SDK rather than the runtime. If the app itself can't spawn a shell, the probe reports that honestly rather than pretending.
 
+`appcaps diagnose` wraps the probe in a layered model — host presence, `/run/udev`, whether your user can open the node, the sandbox, and the app/library hotplug caveat — so it can distinguish "the sandbox is blocking this" from "no grant will help" and from "the grant is already there; the app is the problem."
+
 ## Stack
 
 **GTK4 + libadwaita, Rust (`gtk4-rs`).**
@@ -158,7 +168,9 @@ cargo test                     # unit + integration tests
 cargo run --bin appcaps -- list
 cargo run --bin appcaps -- show <app-id>
 cargo run --bin appcaps -- probe <app-id> [capability-id]
-cargo run --bin appcaps -- grant <app-id> <capability-id> [--dry-run]
+cargo run --bin appcaps -- diagnose <app-id> [capability-id]
+cargo run --bin appcaps -- resolve <app-id> [capability-id]
+cargo run --bin appcaps -- grant <app-id> <capability-id> [--dry-run] [--coarse]
 cargo run --bin appcaps -- revoke <app-id> <capability-id> [--dry-run]
 
 # GTK4 + libadwaita UI
@@ -172,7 +184,8 @@ Packaging files are in [packaging/](packaging/): an AUR `PKGBUILD` (`packaging/a
 The capability table is the thing most likely to rot, so it gets tested against reality rather than against mocks:
 
 - Install a fixture app per capability, apply the mapping, and assert the effective permissions by running the probe.
-- Assert every emitted flag exists in `flatpak override --help` for the pinned version.
+- Assert every emitted flag exists in `flatpak override --help` for the pinned version — including the narrow `--device=input` / `--device=usb` flags.
+- Unit-test the version-gated resolver: modern Flatpak gets the narrow grant, older Flatpak falls back with an explicit note.
 - Golden tests for the declared-versus-override diff.
 
 Scoped to what one person can maintain: a fixture suite, not a container matrix.
