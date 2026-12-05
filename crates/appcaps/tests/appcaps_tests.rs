@@ -247,6 +247,8 @@ fn restore_override_snapshot_reverts_existing_and_absent_files() {
         app_id: "org.example.Existing".to_string(),
         path: existing_path.clone(),
         previous_content: Some("[Context]\nsockets=pulseaudio;\n".to_string()),
+        previous_portal_camera: None,
+        restore_portal_camera: false,
     };
     fs::write(&existing_path, "[Context]\ndevices=all;\n").unwrap();
     restore_override_snapshot(&snap_existing).unwrap();
@@ -261,6 +263,8 @@ fn restore_override_snapshot_reverts_existing_and_absent_files() {
         app_id: "org.example.Absent".to_string(),
         path: absent_path.clone(),
         previous_content: None,
+        previous_portal_camera: None,
+        restore_portal_camera: false,
     };
     fs::write(&absent_path, "[Context]\ndevices=all;\n").unwrap();
     restore_override_snapshot(&snap_absent).unwrap();

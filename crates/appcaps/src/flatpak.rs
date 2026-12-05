@@ -130,3 +130,27 @@ pub fn read_override_keyfile(name: &str) -> Result<Option<Keyfile>, BackendError
         Err(err) => Err(BackendError::Io(err)),
     }
 }
+
+/// Parse `flatpak permission-show <app_id>` output for the `devices` / `camera` portal entry.
+pub fn parse_portal_camera_permission(stdout: &str, app_id: &str) -> Option<String> {
+    for line in stdout.lines() {
+        let cols: Vec<&str> = line.split_whitespace().collect();
+        if cols.len() >= 4 && cols[0] == "devices" && cols[1] == "camera" && cols[2] == app_id {
+            return Some(cols[3].to_string());
+        }
+    }
+    None
+}
+
+/// Query the xdg-desktop-portal camera permission (`devices` / `camera`) for `app_id`.
+pub fn read_portal_camera_permission(app_id: &str) -> Option<String> {
+    let output = Command::new("flatpak")
+        .args(["permission-show", app_id])
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    parse_portal_camera_permission(&stdout, app_id)
+}

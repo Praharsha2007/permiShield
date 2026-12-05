@@ -23,6 +23,7 @@
 
 ## Milestone 4: Writes & Undo — DONE
 - [x] Override write planner & snapshot/restore (`crates/appcaps/src/override_write.rs`)
+- [x] Portal camera permission (`flatpak permission-show` / `flatpak permission-set devices camera`) integrated into `appcaps` inspection, revoke/grant, and Undo snapshot/restore
 - [x] CLI commands `appcaps grant <app-id> <capability-id> [--dry-run]` and `appcaps revoke <app-id> <capability-id> [--dry-run]`
 - [x] GTK4 UI capability switches with `adw::AlertDialog` preview (exact CLI command, `precision`, `also grants`, copy button, restart warning)
 - [x] `adw::ToastOverlay` with **Undo** button restoring the exact pre-write override file snapshot + restart reminder
@@ -40,5 +41,6 @@
 - [x] Scalable SVG icon ([data/icons/hicolor/scalable/apps/io.github.permishield.PermiShield.svg](data/icons/hicolor/scalable/apps/io.github.permishield.PermiShield.svg))
 - [x] Flatpak manifest ([packaging/io.github.permishield.PermiShield.yml](packaging/io.github.permishield.PermiShield.yml))
 - [x] AUR packaging ([packaging/aur/PKGBUILD](packaging/aur/PKGBUILD) and [packaging/aur/.SRCINFO](packaging/aur/.SRCINFO) generated via `makepkg --printsrcinfo`)
+- [x] Updated [README.md](README.md) to reflect implemented CLI, GTK4 UI, AUR (`bwrap`) backend, packaging, and current milestone status
 - [ ] Build/verify Flatpak bundle (`flatpak-builder` not installed on this machine)
 - [ ] Capture screenshots (requires GUI session)
