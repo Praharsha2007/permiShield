@@ -2,7 +2,7 @@
 
 **Find out why a Flatpak app can't see your controller, mic, camera, or files — and fix it in one click, without lying to you.**
 
-> Status: pre-alpha. This README describes the intended build.
+> Status: alpha — `appcaps` CLI, GTK4/libadwaita UI, Flatpak & AUR (`bwrap`) backends, sandbox probe, and undoable writes are implemented.
 
 ---
 
@@ -120,10 +120,15 @@ The core is usable headless. `appcaps` is a CLI first and the GUI is a renderer 
 
 **Sources of truth**
 
-- `flatpak list --app --columns=application,name,version,installation,origin`
-- `flatpak info --show-permissions <appid>` — declared permissions
-- `~/.local/share/flatpak/overrides/<appid>` — user overrides (keyfile)
-- The live sandbox, for the probe
+- Flatpak:
+  - `flatpak list --app --columns=application,name,version,installation,origin`
+  - `flatpak info --show-permissions <appid>` — declared permissions
+  - `~/.local/share/flatpak/overrides/<appid>` — user overrides (keyfile)
+  - The live sandbox, for the probe
+- AUR (`bwrap` wrappers):
+  - `pacman -Qm` — foreign/AUR package discovery
+  - `~/.config/permishield/aur/<pkg>.conf` — per-package capability profile
+  - `~/.local/bin/<bin>` — generated reversible `bwrap` wrapper scripts
 
 **The probe** is read-only and short-lived. It spawns a shell in the app's actual sandbox and looks:
 
@@ -146,12 +151,21 @@ flatpak run --command=sh --devel <appid> -c 'ls /dev/input; ls /dev/hidraw*'
 ## Build
 
 ```bash
-cargo build --release          # appcaps core + CLI
+cargo build --release          # appcaps core + CLI + GTK4 UI
+cargo test                     # unit + integration tests
+
+# CLI (appcaps)
 cargo run --bin appcaps -- list
-cargo run                      # GTK4 app (once the UI lands)
+cargo run --bin appcaps -- show <app-id>
+cargo run --bin appcaps -- probe <app-id> [capability-id]
+cargo run --bin appcaps -- grant <app-id> <capability-id> [--dry-run]
+cargo run --bin appcaps -- revoke <app-id> <capability-id> [--dry-run]
+
+# GTK4 + libadwaita UI
+cargo run
 ```
 
-Stretch goal: ship the app itself as a Flatpak on Flathub.
+Packaging files are in [packaging/](packaging/): an AUR `PKGBUILD` (`packaging/aur/PKGBUILD`) and a Flatpak manifest (`packaging/io.github.permishield.PermiShield.yml`).
 
 ## Testing
 
@@ -165,13 +179,14 @@ Scoped to what one person can maintain: a fixture suite, not a container matrix.
 
 ## Roadmap
 
-| Milestone | Scope |
-| --- | --- |
-| **1** | `appcaps` CLI: list apps, effective capabilities, declared-vs-override diff. No GUI. |
-| **2** | GTK4 audit UI: app list with Flatpak badges, per-app detail, raw flags shown verbatim. |
-| **3** | The probe. "Test access" runs inside the sandbox and reports a verdict. |
-| **4** | Writes: six capabilities, command preview, undo. |
-| **5** | Polish, screenshots, Flatpak packaging, Flathub submission. |
+| Milestone | Status | Scope |
+| --- | --- | --- |
+| **1** | Done | `appcaps` CLI: list apps, effective capabilities, declared-vs-override diff. No GUI. |
+| **2** | Done | GTK4 audit UI: app list with Flatpak/AUR badges, per-app detail, raw flags shown verbatim. |
+| **3** | Done | The probe. "Test access" runs inside the sandbox and reports a verdict. |
+| **4** | Done | Writes: six capabilities, command preview, undo. |
+| **AUR** | Done | Arch Linux AUR (`pacman -Qm`) discovery, `bwrap` wrapper generation, probe, and undo. |
+| **5** | In progress | Desktop entry, metainfo, icon, AUR `PKGBUILD`, and Flatpak manifest ready; bundle verification & screenshots remaining. |
 
 ## Why not just use Flatseal?
 
