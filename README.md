@@ -176,24 +176,3 @@ The capability table is the thing most likely to rot, so it gets tested against 
 - Golden tests for the declared-versus-override diff.
 
 Scoped to what one person can maintain: a fixture suite, not a container matrix.
-
-## Roadmap
-
-| Milestone | Status | Scope |
-| --- | --- | --- |
-| **1** | Done | `appcaps` CLI: list apps, effective capabilities, declared-vs-override diff. No GUI. |
-| **2** | Done | GTK4 audit UI: app list with Flatpak/AUR badges, per-app detail, raw flags shown verbatim. |
-| **3** | Done | The probe. "Test access" runs inside the sandbox and reports a verdict. |
-| **4** | Done | Writes: six capabilities, command preview, undo. |
-| **AUR** | Done | Arch Linux AUR (`pacman -Qm`) discovery, `bwrap` wrapper generation, probe, and undo. |
-| **5** | In progress | Desktop entry, metainfo, icon, AUR `PKGBUILD`, and Flatpak manifest ready; bundle verification & screenshots remaining. |
-
-## Why not just use Flatseal?
-
-Flatseal is healthy and widely installed, and `flatpak-kcm` now covers Plasma natively. Neither does diagnosis, and both organise by Flatpak's technical axes (Shared, Sockets, Filesystem, Devices) rather than by what you were trying to do.
-
-This project doesn't try to replace them. It answers a different question: **not "what are this app's permissions?" but "why is this app broken, and what is the smallest change that fixes it?"**
-
-## Licence
-
-TBD — LGPL-2.1-or-later recommended, for compatibility with the KDE and GNOME components this would sit beside.
