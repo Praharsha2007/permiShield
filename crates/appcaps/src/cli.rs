@@ -12,8 +12,24 @@ use crate::override_write::{
 use crate::probe::{ProbeVerdict, probe_capability};
 use crate::{BackendKind, inspect_entry, list_all_apps};
 
+/// Print a line to stdout, ignoring a closed pipe instead of panicking.
+macro_rules! outln {
+    ($($arg:tt)*) => {{
+        use std::io::Write as _;
+        let _ = writeln!(std::io::stdout(), $($arg)*);
+    }};
+}
+
+/// Print a line to stderr, ignoring a closed pipe instead of panicking.
+macro_rules! errln {
+    ($($arg:tt)*) => {{
+        use std::io::Write as _;
+        let _ = writeln!(std::io::stderr(), $($arg)*);
+    }};
+}
+
 fn print_usage() {
-    eprintln!(
+    errln!(
         "Usage:
   appcaps list
   appcaps show <app-id>
@@ -33,7 +49,7 @@ Notes:
 fn cmd_list() -> Result<(), String> {
     let entries = list_all_apps().map_err(|e| e.to_string())?;
     if entries.is_empty() {
-        println!("No Flatpak apps or AUR packages installed.");
+        outln!("No Flatpak apps or AUR packages installed.");
         return Ok(());
     }
     for entry in entries {
@@ -41,9 +57,13 @@ fn cmd_list() -> Result<(), String> {
             BackendKind::Flatpak => "flatpak",
             BackendKind::Aur => "aur",
         };
-        println!(
+        outln!(
             "[{kind}]\t{}\t{}\t{}\t{}\t{}",
-            entry.id, entry.name, entry.version, entry.scope, entry.origin
+            entry.id,
+            entry.name,
+            entry.version,
+            entry.scope,
+            entry.origin
         );
     }
     Ok(())
@@ -105,10 +125,10 @@ fn cmd_show(app_id: &str) -> Result<(), String> {
         None
     };
 
-    println!("Capabilities for {app_id}:");
+    outln!("Capabilities for {app_id}:");
     for cap in &audit.capabilities {
         let also = cap.def.also_grants.join(", ");
-        println!(
+        outln!(
             "  - {:<24} [{:<18}] precision: {} | also grants: {}",
             cap.def.name,
             state_label(cap.state),
@@ -117,7 +137,7 @@ fn cmd_show(app_id: &str) -> Result<(), String> {
         );
         if backend == BackendKind::Flatpak {
             let res = resolve_grant(cap.def, version);
-            println!(
+            outln!(
                 "      smallest grant: flatpak override --user {} {}  ({}, {})",
                 res.flags().join(" "),
                 app_id,
@@ -125,18 +145,18 @@ fn cmd_show(app_id: &str) -> Result<(), String> {
                 res.option.label
             );
             if res.fallback {
-                println!("      note: {}", res.note);
+                outln!("      note: {}", res.note);
             }
         }
     }
 
-    println!();
-    println!("Unmapped permissions (raw, read-only):");
+    outln!();
+    outln!("Unmapped permissions (raw, read-only):");
     if audit.raw_permissions.is_empty() {
-        println!("  (none)");
+        outln!("  (none)");
     } else {
         for raw in &audit.raw_permissions {
-            println!(
+            outln!(
                 "  - [{}] {}={} ({})",
                 raw.section,
                 raw.key,
@@ -167,11 +187,11 @@ fn cmd_probe(app_id: &str, cap_filter: Option<&str>) -> Result<(), String> {
             BackendKind::Aur => probe_aur_capability(app_id, cap.id),
         };
         let (label, msg) = verdict_label(&report.verdict);
-        println!("[{}] {label}: {msg}", cap.id);
-        println!("  host:    {}", report.host_detail);
-        println!("  command: {}", report.command_run);
+        outln!("[{}] {label}: {msg}", cap.id);
+        outln!("  host:    {}", report.host_detail);
+        outln!("  command: {}", report.command_run);
         if !report.sandbox_detail.is_empty() {
-            println!("  sandbox: {}", report.sandbox_detail);
+            outln!("  sandbox: {}", report.sandbox_detail);
         }
     }
     Ok(())
@@ -180,39 +200,39 @@ fn cmd_probe(app_id: &str, cap_filter: Option<&str>) -> Result<(), String> {
 fn cmd_resolve(app_id: &str, cap_filter: Option<&str>) -> Result<(), String> {
     let backend = resolve_backend(app_id);
     if backend != BackendKind::Flatpak {
-        println!(
+        outln!(
             "{app_id} is an AUR package; bwrap binds are exact and have no Flatpak version gating."
         );
-        println!("Use `appcaps show {app_id}` to see its profile.");
+        outln!("Use `appcaps show {app_id}` to see its profile.");
         return Ok(());
     }
 
     let version = detect_flatpak_version();
     match version {
-        Some(v) => println!("Detected Flatpak {v}.\n"),
+        Some(v) => outln!("Detected Flatpak {v}.\n"),
         None => {
-            println!("Could not detect the Flatpak version; grants will use a safe fallback.\n")
+            outln!("Could not detect the Flatpak version; grants will use a safe fallback.\n")
         }
     }
 
     for cap in selected_capabilities(cap_filter)? {
         let res = resolve_grant(cap, version);
-        println!("{} ({})", cap.name, cap.id);
-        println!(
+        outln!("{} ({})", cap.name, cap.id);
+        outln!(
             "  chosen:      {}  ->  {}",
             res.option.label,
             res.flags().join(" ")
         );
-        println!("  precision:   {}", res.option.precision);
-        println!("  also grants: {}", res.option.also_grants.join(", "));
+        outln!("  precision:   {}", res.option.precision);
+        outln!("  also grants: {}", res.option.also_grants.join(", "));
         if !res.option.companions.is_empty() {
-            println!(
+            outln!(
                 "  companions:  {}  (needed by some apps, not applied by default)",
                 res.option.companions.join(" ")
             );
         }
-        println!("  note:        {}", res.note);
-        println!("  all options:");
+        outln!("  note:        {}", res.note);
+        outln!("  all options:");
         for opt in cap.minimal_grants {
             let available = match opt.min_flatpak {
                 None => true,
@@ -227,7 +247,7 @@ fn cmd_resolve(app_id: &str, cap_filter: Option<&str>) -> Result<(), String> {
                 .min_flatpak
                 .map(|m| format!("needs Flatpak >= {m}"))
                 .unwrap_or_else(|| "always available".to_string());
-            println!(
+            outln!(
                 "    {marker} {:<38} {:<26} {}",
                 opt.flags.join(" "),
                 requirement,
@@ -238,12 +258,12 @@ fn cmd_resolve(app_id: &str, cap_filter: Option<&str>) -> Result<(), String> {
                 }
             );
         }
-        println!(
+        outln!(
             "  command:     flatpak override --user {} {}",
             res.flags().join(" "),
             app_id
         );
-        println!();
+        outln!();
     }
     Ok(())
 }
@@ -254,9 +274,9 @@ fn cmd_diagnose(app_id: &str, cap_filter: Option<&str>) -> Result<(), String> {
         let Some(diag) = diagnose_capability(backend, app_id, cap.id) else {
             continue;
         };
-        println!("── {} ({}) ──", diag.capability_name, diag.capability_id);
+        outln!("── {} ({}) ──", diag.capability_name, diag.capability_id);
         for finding in &diag.findings {
-            println!(
+            outln!(
                 "  [{:<11}] {:<9} {}",
                 finding.layer,
                 finding.status.label(),
@@ -265,44 +285,44 @@ fn cmd_diagnose(app_id: &str, cap_filter: Option<&str>) -> Result<(), String> {
         }
         match &diag.verdict {
             Verdict::Fixable { resolution } => {
-                println!("Verdict: {}", diag.verdict.label());
-                println!(
+                outln!("Verdict: {}", diag.verdict.label());
+                outln!(
                     "  smallest grant: flatpak override --user {} {}",
                     resolution.flags().join(" "),
                     app_id
                 );
-                println!(
+                outln!(
                     "  precision: {}, also grants: {}",
                     resolution.option.precision,
                     resolution.option.also_grants.join(", ")
                 );
                 if !resolution.option.companions.is_empty() {
-                    println!(
+                    outln!(
                         "  if still not detected, also add: {}",
                         resolution.option.companions.join(" ")
                     );
                 }
-                println!("  note:    {}", resolution.note);
-                println!(
+                outln!("  note:    {}", resolution.note);
+                outln!(
                     "  predict: this should make the resource visible. Restart {app_id} afterwards."
                 );
             }
             Verdict::AlreadyAccessible => {
-                println!("Verdict: {}", diag.verdict.label());
-                println!(
+                outln!("Verdict: {}", diag.verdict.label());
+                outln!(
                     "  The sandbox already exposes this resource. If the app still fails, the cause is the app/library or the host, not a missing grant."
                 );
             }
             Verdict::NotFixable(msg) => {
-                println!("Verdict: {}", diag.verdict.label());
-                println!("  {msg}");
+                outln!("Verdict: {}", diag.verdict.label());
+                outln!("  {msg}");
             }
             Verdict::Inconclusive(msg) => {
-                println!("Verdict: {}", diag.verdict.label());
-                println!("  {msg}");
+                outln!("Verdict: {}", diag.verdict.label());
+                outln!("  {msg}");
             }
         }
-        println!();
+        outln!();
     }
     Ok(())
 }
@@ -317,59 +337,59 @@ fn cmd_toggle(
     match resolve_backend(app_id) {
         BackendKind::Flatpak if enable && !coarse => {
             let (plan, res) = plan_capability_grant_minimal(app_id, cap_id)?;
-            println!("Command:     {}", plan.command_display);
-            println!("Grant:       {} ({})", res.option.label, plan.precision);
-            println!("Also grants: {}", plan.also_grants.join(", "));
+            outln!("Command:     {}", plan.command_display);
+            outln!("Grant:       {} ({})", res.option.label, plan.precision);
+            outln!("Also grants: {}", plan.also_grants.join(", "));
             if !res.option.companions.is_empty() {
-                println!(
+                outln!(
                     "Companions:  {} (some apps also need these)",
                     res.option.companions.join(" ")
                 );
             }
-            println!("Note:        {}", res.note);
+            outln!("Note:        {}", res.note);
             if dry_run {
-                println!("Dry run: no changes applied.");
+                outln!("Dry run: no changes applied.");
                 return Ok(());
             }
             apply_override_plan(&plan).map_err(|e| e.to_string())?;
-            println!("Applied. Restart {app_id} for changes to take effect.");
+            outln!("Applied. Restart {app_id} for changes to take effect.");
             Ok(())
         }
         BackendKind::Flatpak => {
             let plan = plan_capability_toggle(app_id, cap_id, enable)?;
-            println!("Command:     {}", plan.command_display);
-            println!("Precision:   {}", plan.precision);
-            println!("Also grants: {}", plan.also_grants.join(", "));
+            outln!("Command:     {}", plan.command_display);
+            outln!("Precision:   {}", plan.precision);
+            outln!("Also grants: {}", plan.also_grants.join(", "));
             if let Some(note) = &plan.shared_flag_note {
-                println!("{note}");
+                outln!("{note}");
             }
             if !enable {
-                println!(
+                outln!(
                     "Note: revoking uses the broad flag so the grant cannot silently remain; other device capabilities may be affected."
                 );
             }
             if dry_run {
-                println!("Dry run: no changes applied.");
+                outln!("Dry run: no changes applied.");
                 return Ok(());
             }
             apply_override_plan(&plan).map_err(|e| e.to_string())?;
-            println!("Applied. Restart {app_id} for changes to take effect.");
+            outln!("Applied. Restart {app_id} for changes to take effect.");
             Ok(())
         }
         BackendKind::Aur => {
             let plan = plan_aur_toggle(app_id, cap_id, enable)?;
-            println!("Command:     {}", plan.command_display);
-            println!("Precision:   {}", plan.precision);
-            println!("Also grants: {}", plan.also_grants.join(", "));
+            outln!("Command:     {}", plan.command_display);
+            outln!("Precision:   {}", plan.precision);
+            outln!("Also grants: {}", plan.also_grants.join(", "));
             if let Some(wp) = &plan.wrapper_path {
-                println!("Wrapper:     {}", wp.display());
+                outln!("Wrapper:     {}", wp.display());
             }
             if dry_run {
-                println!("Dry run: no changes applied.");
+                outln!("Dry run: no changes applied.");
                 return Ok(());
             }
             apply_aur_plan(&plan).map_err(|e| e.to_string())?;
-            println!("Applied bwrap wrapper. Ensure ~/.local/bin is in PATH and restart {app_id}.");
+            outln!("Applied bwrap wrapper. Ensure ~/.local/bin is in PATH and restart {app_id}.");
             Ok(())
         }
     }
@@ -400,7 +420,7 @@ pub fn run() {
                 }
             }
             if let Some(other) = unknown {
-                eprintln!("Unknown flag for {cmd}: {other}");
+                errln!("Unknown flag for {cmd}: {other}");
                 print_usage();
                 process::exit(2);
             }
@@ -417,7 +437,7 @@ pub fn run() {
     };
 
     if let Err(err) = res {
-        eprintln!("error: {err}");
+        errln!("error: {err}");
         process::exit(1);
     }
 }
