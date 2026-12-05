@@ -1,0 +1,24 @@
+[workspace]
+resolver = "2"
+members = ["crates/appcaps"]
+
+[package]
+name = "permishield"
+version = "0.1.0"
+edition = "2024"
+description = "PermiShield — Flatpak permission audit, diagnosis, and honest fix UI"
+license = "LGPL-2.1-or-later"
+default-run = "permishield"
+
+[dependencies]
+appcaps = { path = "crates/appcaps" }
+gtk4 = "0.9"
+libadwaita = { version = "0.7", features = ["v1_5"] }
+
+[[bin]]
+name = "permishield"
+path = "src/main.rs"
+
+[[bin]]
+name = "appcaps"
+path = "src/bin/appcaps.rs"

@@ -1,0 +1,34 @@
+app-id: io.github.permishield.PermiShield
+runtime: org.gnome.Platform
+runtime-version: "47"
+sdk: org.gnome.Sdk
+sdk-extensions:
+  - org.freedesktop.Sdk.Extension.rust-stable
+command: permishield
+
+finish-args:
+  - --share=ipc
+  - --socket=fallback-x11
+  - --socket=wayland
+  - --device=dri
+  # PermiShield reads/writes ~/.local/share/flatpak/overrides and runs host `flatpak`
+  - --filesystem=xdg-data/flatpak/overrides:rw
+  - --talk-name=org.freedesktop.Flatpak
+
+modules:
+  - name: permishield
+    buildsystem: simple
+    build-options:
+      append-path: /usr/lib/sdk/rust-stable/bin
+      env:
+        CARGO_HOME: /run/build/permishield/cargo
+    build-commands:
+      - cargo build --release --offline
+      - install -Dm755 target/release/permishield /app/bin/permishield
+      - install -Dm755 target/release/appcaps /app/bin/appcaps
+      - install -Dm644 data/io.github.permishield.PermiShield.desktop /app/share/applications/io.github.permishield.PermiShield.desktop
+      - install -Dm644 data/io.github.permishield.PermiShield.metainfo.xml /app/share/metainfo/io.github.permishield.PermiShield.metainfo.xml
+      - install -Dm644 data/icons/hicolor/scalable/apps/io.github.permishield.PermiShield.svg /app/share/icons/hicolor/scalable/apps/io.github.permishield.PermiShield.svg
+    sources:
+      - type: dir
+        path: ..
