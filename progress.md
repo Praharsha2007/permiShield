@@ -53,3 +53,9 @@
 - [x] Updated [README.md](README.md) to reflect implemented CLI, GTK4 UI, AUR (`bwrap`) backend, packaging, and current milestone status
 - [ ] Build/verify Flatpak bundle (`flatpak-builder` not installed on this machine)
 - [ ] Capture screenshots (requires GUI session)
+
+## Documentation & CLI polish — DONE
+- [x] Rewrote [README.md](README.md) as a finished-project page: install, GUI/CLI usage, capability reference, diagnosis layers, design principles, scope, packaging, development, testing, and license
+- [x] Verified every README example against the real CLI (`show`, `resolve`, `grant --dry-run`, `diagnose`)
+- [x] Fixed the broken-pipe panic in `appcaps` output (`list | head`, `show | head`, and `--help | head` now exit cleanly)
+- [x] Formatted the workspace with `rustfmt`; `cargo fmt --check` passes

@@ -1,112 +1,206 @@
-# PermiShield
+<div align="center">
+  <img src="data/icons/hicolor/scalable/apps/io.github.permishield.PermiShield.svg" width="96" alt="PermiShield icon" />
+  <h1>PermiShield</h1>
+  <p><strong>Find out why a Flatpak app can't see your controller, mic, camera, or files — and fix it honestly.</strong></p>
+  <p>
+    <img alt="Version 0.1.0" src="https://img.shields.io/badge/version-0.1.0-success" />
+    <img alt="Rust 2024" src="https://img.shields.io/badge/rust-2024-orange?logo=rust" />
+    <img alt="GTK 4" src="https://img.shields.io/badge/GTK-4-blue?logo=gtk" />
+    <img alt="Flatpak and AUR" src="https://img.shields.io/badge/backends-Flatpak%20%2B%20AUR-4a90d9" />
+    <img alt="LGPL-2.1-or-later" src="https://img.shields.io/badge/license-LGPL--2.1--or--later-blue" />
+  </p>
+</div>
 
-**Find out why a Flatpak app can't see your controller, mic, camera, or files — and fix it in one click, without lying to you.**
+PermiShield is a permission auditor and fixer for sandboxed Linux apps. It shows what a Flatpak can actually reach, diagnoses **which layer** is blocking a device or file, and applies the narrowest reversible grant the installed Flatpak understands. Arch AUR packages are handled by generated `bwrap` wrappers from the same headless core.
 
-> Status: alpha — `appcaps` CLI, GTK4/libadwaita UI, Flatpak & AUR (`bwrap`) backends, version-aware minimal grants, layered sandbox diagnosis, and undoable writes are implemented.
+**Status:** `0.1.0` — feature-complete for the six capabilities below, with a headless CLI and a GTK4/libadwaita desktop app.
 
----
+## Contents
 
-## The problem
+- [Why PermiShield](#why-permishield)
+- [Features](#features)
+- [Supported capabilities](#supported-capabilities)
+- [Install](#install)
+- [Usage](#usage)
+- [How it works](#how-it-works)
+- [Design principles](#design-principles)
+- [Scope and non-goals](#scope-and-non-goals)
+- [Project layout](#project-layout)
+- [Development](#development)
+- [Testing with real apps](#testing-with-real-apps)
+- [Packaging](#packaging)
+- [Contributing](#contributing)
+- [License](#license)
+- [Related projects](#related-projects)
 
-You install Godot from the software centre. It launches from the app menu like any other app. You plug in an Xbox controller, hit Play in your project, and nothing happens.
+## Why PermiShield
 
-The controller works in the browser hardware tester. It works in system settings. It doesn't work in Godot.
+Your controller works in the browser, in system settings, and in every native game. Inside a Flatpak it is invisible. The advice you find online is usually:
 
-After an hour of searching you find the answer: Godot was installed as a Flatpak, and sandboxes can't see `/dev/input`. The advice you find is usually:
-
-```
+```bash
 flatpak override --user --device=all org.godotengine.Godot
 ```
 
-That works — but on newer Flatpak a narrower `--device=input` exists, and the forum answer never mentions it. You didn't know it was a Flatpak. You didn't know the app ID. And nothing told you what that command actually opened.
+That works — but on Flatpak 1.15.6 and newer there is a narrower `--device=input` grant. On older systems `--device=all` really is the only choice. Nothing tells you which one applies to **your** machine, or what the broad flag gives away.
 
-## The trap
+The same pattern repeats for microphones, cameras, USB devices, and files. A toggle labelled *Allow Gamepads* is a lie unless it also says *and the webcam, `/dev/kvm`, USB, and raw HID*. PermiShield makes that tradeoff visible, chooses the smallest grant your Flatpak can honour, and shows the exact command before anything is written.
 
-The obvious solution is a permissions dashboard with a switch labelled *Allow Gamepads*. That switch is a lie, and the lie is structural:
+## Features
 
-| | Flatpak | Snap | Portals |
-| --- | --- | --- | --- |
-| Model | deny-by-default flags, freely overridable | capability graph: plugs ↔ slots | runtime, per-action consent |
-| State lives in | `~/.local/share/flatpak/overrides/<appid>` | snapd connection state (root/polkit) | permission store |
-| "Gamepads" means | `--device=input` on Flatpak ≥1.15.6; `--device=all` (→ also webcam, `/dev/kvm`, USB, hidraw) only as a fallback | `joystick` plug (exact) | doesn't exist |
-| Revocable? | yes, arbitrarily | only disconnect; `snap refresh` may re-connect | yes, at runtime |
-| Blast radius of one toggle | large | small | n/a |
+- **Audit** — declared permissions versus effective permissions, in plain language.
+- **Diagnose** — walk the stack from the host to the live sandbox and report which layer is blocking, including when no grant can fix the problem.
+- **Resolve** — pick the narrowest grant the installed Flatpak understands, with an explicit fallback note when a narrow flag is unavailable.
+- **Fix** — preview the exact `flatpak override` command, apply it, and undo it from a snapshot.
+- **AUR support** — discover foreign packages with `pacman -Qm` and generate reversible `bwrap` wrappers for them.
+- **Honest by default** — unmapped permissions are shown raw and read-only; there are no security scores or launcher badges.
+- **Headless core** — `appcaps` is a first-class CLI; the GTK4 app is a renderer over the same logic.
 
-Flatpak's device control used to be effectively all-or-nothing (`dri`, `kvm`, `shm`, `all`). Newer Flatpak added `--device=input` (1.15.6+) and `--device=usb` (1.15.11+), but most guides and tools still reach for `--device=all` — and on older systems that is genuinely the only choice. The correct fix depends on the Flatpak version in front of you, and almost nothing tells you which flags that version understands.
+## Supported capabilities
 
-So a toggle isn't the product. **Choosing the narrowest grant your system can actually honour — and making the tradeoff visible — is the product.**
+Each capability has a precision label. Coarse grants spell out what else they open. The **narrowest grant** column shows what PermiShield prefers; the fallback is used only when the installed Flatpak is too old for the narrow flag.
 
-## What it does
+| Capability | ID | Narrowest grant | Precision | Also grants |
+| --- | --- | --- | --- | --- |
+| Gamepads / controllers | `gamepads` | `--device=input` (Flatpak ≥ 1.15.6), else `--device=all` | fine / coarse fallback | keyboard/mouse event nodes your user can read; the fallback also opens webcam, `/dev/kvm`, USB, raw HID |
+| Microphone | `microphone` | `--socket=pulseaudio` | coarse | speaker output, monitor sources |
+| Camera | `camera` | `--device=all` plus the portal `devices/camera` permission | coarse | controllers, `/dev/kvm`, USB |
+| USB / serial devices | `usb-serial` | `--device=usb` (Flatpak ≥ 1.15.11), else `--device=all` + `--filesystem=/dev/bus/usb` | fine / coarse fallback | raw USB access your user can read; the fallback also opens controllers, webcam, `/dev/kvm`; serial ports may still need a filesystem grant |
+| Files in home | `files-home` | `--filesystem=home` | fine | entire home directory |
+| Files on the host | `files-host` | `--filesystem=host` | coarse | everything except system paths |
 
-Four verbs, in order of importance:
-
-1. **Audit.** One honest, read-only view of what a Flatpak app can actually reach — declared permissions versus your overrides, in plain language.
-2. **Diagnose.** Walk the stack: host presence, `/run/udev`, whether *your user* can read the node, the live sandbox, and the app/library behaviour. Report which layer blocks and whether a grant can even help — including "no grant will fix this."
-3. **Resolve.** Pick the narrowest grant the installed Flatpak actually understands (`--device=input` / `--device=usb` where available, `--device=all` only as a version fallback) and explain the choice.
-4. **Fix.** One toggle. The exact command is rendered before it is applied, it can be copied out, and it is reversible.
-
-The escape hatch is the point. When this tool falls behind, you are never stuck — the raw command is on screen. That is what separates it from a GUI that quietly rots.
-
-## How it differs
-
-Flatseal and the KDE permission KCM edit Flatpak permissions; they do not diagnose a running sandbox and do not choose a grant based on your Flatpak version. Bubblejail, SAM and bubbler sandbox native and AppImage apps with `bwrap`; they do not unify Flatpak and AUR packages behind one headless core. PermiShield is the diagnostic layer plus the AUR path: it names the blocking layer, resolves the narrowest grant your system can honour, and says plainly when no grant can fix the problem.
-
-## The demo
-
-The whole project exists to make this 60 seconds possible:
-
-1. `flatpak install` Godot.
-2. Launch it, plug in a controller, press Play — nothing happens.
-3. Open PermiShield: **"`/dev/input` is not present inside the sandbox."**
-4. Flip *Gamepads / Controllers*. The confirmation shows:
-
-   ```
-   flatpak override --user --device=input org.godotengine.Godot
-   ```
-
-   with the note: *smallest grant for Flatpak 1.18.4 — also exposes keyboard/mouse event nodes your user can read. If the app still can't see the pad, add `--filesystem=/run/udev:ro`.*
-
-5. Restart Godot. The controller works.
-
-Step 4 is the part most permission tools skip: it picks the narrowest flag *your* Flatpak actually understands, and tells you what it gives away. On an older Flatpak it falls back to `--device=all` and says so.
-
-## Scope
-
-**In:** Flatpak and Arch Linux AUR packages (`bwrap` wrappers). Six capabilities. Read-only audit, version-aware minimal grants, layered diagnosis, static overrides / `bwrap` profiles, and the sandbox probe.
-
-**Out, deliberately:**
-
-| Not doing | Why |
-| --- | --- |
-| Snap support | Structurally different model (plugs/slots, polkit, store-gated auto-connect). Unifying it honestly is a second product, not a feature. |
-| Portal permissions | A third, runtime consent model. Mixing it into a static-override UI is exactly the "unified but wrong" failure this project exists to avoid. |
-| System-wide overrides | Requires polkit escalation for a case almost no user hits. User scope covers the actual problem. |
-| Launcher badges | Needs GNOME Shell or compositor patching. The badge lives in this app, and the README says so. |
-| Security scores | Scores get gamed and ignored. Show facts and consequences instead. |
-| A 150-row permission matrix | Six capabilities, done exactly, with everything else shown raw and read-only. |
-
-Cutting Snap and portals *is* the design argument. A tool that claims unified coverage and gets one of three backends subtly wrong is worse than a tool with a stated boundary.
-
-## Capabilities
-
-Each row carries a **precision** label. Coarse grants spell out what else they open. The **grant** column shows the narrowest option, with the version at which it becomes available; older Flatpak falls back to the broad flag.
-
-| Capability | Smallest Flatpak grant | Precision | Also grants |
-| --- | --- | --- | --- |
-| Gamepads / controllers | `--device=input` (≥1.15.6), else `--device=all` | fine / coarse fallback | keyboard/mouse event nodes your user can read; the fallback also opens webcam, `/dev/kvm`, USB, raw HID |
-| Microphone | `--socket=pulseaudio` | coarse | speaker output, monitor sources |
-| Camera | `--device=all` (no narrow static device grant; the Camera portal is the precise path and is out of scope) | coarse | controllers, `/dev/kvm`, USB |
-| USB / serial devices | `--device=usb` (≥1.15.11), else `--device=all` + `--filesystem=/dev/bus/usb` | fine / coarse fallback | `/dev/bus/usb` raw access your user can read; the fallback also opens controllers, webcam, `/dev/kvm` |
-| Files in home | `--filesystem=home` | fine | entire home directory |
-| Files on the host | `--filesystem=host` | coarse | everything except system paths |
-
-Some udev/Chromium-based apps also need `--filesystem=/run/udev:ro`; the resolver surfaces that as a *companion* but does not apply it by default, so the smallest grant stays the default.
+Some udev/Chromium-based apps also need `--filesystem=/run/udev:ro`. PermiShield surfaces that as a companion flag but does not apply it by default, so the smallest grant stays the default.
 
 Anything outside this table — `--env`, `--allow=`, exotic sockets — is displayed verbatim from the manifest or override file and is read-only. No invented labels, ever.
 
-## Architecture
+## Install
 
+Build from source:
+
+```bash
+git clone https://github.com/Praharsha2007/permiShield.git
+cd permiShield
+cargo build --release
+
+sudo install -Dm755 target/release/permishield /usr/local/bin/permishield
+sudo install -Dm755 target/release/appcaps /usr/local/bin/appcaps
 ```
+
+To add PermiShield to your application menu, install the desktop entry, metainfo, and icon as well:
+
+```bash
+sudo install -Dm644 data/io.github.permishield.PermiShield.desktop \
+  /usr/share/applications/io.github.permishield.PermiShield.desktop
+sudo install -Dm644 data/io.github.permishield.PermiShield.metainfo.xml \
+  /usr/share/metainfo/io.github.permishield.PermiShield.metainfo.xml
+sudo install -Dm644 data/icons/hicolor/scalable/apps/io.github.permishield.PermiShield.svg \
+  /usr/share/icons/hicolor/scalable/apps/io.github.permishield.PermiShield.svg
+```
+
+Or run everything in place without installing:
+
+```bash
+cargo run                              # GTK4 desktop app
+cargo run --bin appcaps -- list        # headless CLI
+```
+
+### Requirements
+
+- Rust 1.85+ (the workspace uses edition 2024)
+- GTK4 and libadwaita development packages
+- `flatpak` for the Flatpak backend
+- `bwrap` (bubblewrap) for the AUR backend
+- `pacman` for AUR discovery on Arch Linux
+
+On Arch Linux:
+
+```bash
+sudo pacman -S --needed base-devel gtk4 libadwaita flatpak bubblewrap
+```
+
+## Usage
+
+### Desktop app
+
+```bash
+permishield
+```
+
+1. Pick a Flatpak or AUR package from the sidebar.
+2. Review the six capabilities, their precision, and the raw unmapped permissions.
+3. Use **Diagnose** / **Test access** to probe the host and the live sandbox.
+4. Toggle a capability, review the exact command and its caveats, then apply.
+5. Restart the app. If the fix is wrong, press **Undo** in the toast.
+
+Overrides never apply to an already-running instance. PermiShield always reminds you to restart the app.
+
+### CLI
+
+| Command | What it does |
+| --- | --- |
+| `appcaps list` | List installed Flatpak apps and AUR packages. |
+| `appcaps show <app-id>` | Show declared vs effective capabilities and raw unmapped permissions. |
+| `appcaps probe <app-id> [capability-id]` | Probe the host, then the live sandbox. |
+| `appcaps diagnose <app-id> [capability-id]` | Layered diagnosis: host → udev → host access → sandbox → app/library. |
+| `appcaps resolve <app-id> [capability-id]` | Show the narrowest grant for the installed Flatpak version. |
+| `appcaps grant <app-id> <capability-id> [--dry-run] [--coarse]` | Apply the narrowest grant; `--coarse` forces the legacy broad flag. |
+| `appcaps revoke <app-id> <capability-id> [--dry-run]` | Revoke a capability; the broad flag is negated so the grant cannot silently remain. |
+
+#### Example: audit an app
+
+```console
+$ appcaps show org.gnome.Snapshot
+Capabilities for org.gnome.Snapshot:
+  - Gamepads / controllers   [not granted       ] precision: coarse | also grants: webcam, /dev/kvm, USB, raw HID
+      smallest grant: flatpak override --user --device=input org.gnome.Snapshot  (fine, input devices only)
+  - Microphone               [granted (manifest)] precision: coarse | also grants: speaker output, monitor sources
+      smallest grant: flatpak override --user --socket=pulseaudio org.gnome.Snapshot  (coarse, PulseAudio/PipeWire socket)
+  - Camera                   [not granted       ] precision: coarse | also grants: controllers, /dev/kvm, USB
+      smallest grant: flatpak override --user --device=all org.gnome.Snapshot  (coarse, all devices (no narrow static camera grant))
+  - USB / serial devices     [not granted       ] precision: coarse | also grants: controllers, webcam, /dev/kvm
+      smallest grant: flatpak override --user --device=usb org.gnome.Snapshot  (fine, USB devices only)
+  ...
+
+Unmapped permissions (raw, read-only):
+  - [Context] devices=dri (declared)
+  - [Context] filesystems=xdg-pictures/Camera:create (declared)
+  - [Context] filesystems=xdg-videos/Camera:create (declared)
+  - [Context] shared=ipc (declared)
+  - [Context] sockets=fallback-x11 (declared)
+  - [Context] sockets=wayland (declared)
+```
+
+#### Example: see why a grant was chosen
+
+```console
+$ appcaps resolve org.gnome.Snapshot gamepads
+Detected Flatpak 1.18.4.
+
+Gamepads / controllers (gamepads)
+  chosen:      input devices only  ->  --device=input
+  precision:   fine
+  also grants: keyboard/mouse event nodes your user can read
+  companions:  --filesystem=/run/udev:ro  (needed by some apps, not applied by default)
+  note:        Smallest grant that works on Flatpak 1.18.4: input devices only.
+  all options:
+    * --device=input                         needs Flatpak >= 1.15.6    available
+      --device=all                           always available           available
+  command:     flatpak override --user --device=input org.gnome.Snapshot
+```
+
+#### Example: preview a camera fix
+
+```console
+$ appcaps grant org.gnome.Snapshot camera --dry-run
+Command:     flatpak override --user --device=all org.gnome.Snapshot && flatpak permission-set devices camera org.gnome.Snapshot yes
+Grant:       all devices (no narrow static camera grant) (coarse)
+Also grants: controllers, /dev/kvm, USB
+Note:        Smallest grant that works on Flatpak 1.18.4: all devices (no narrow static camera grant).
+Dry run: no changes applied.
+```
+
+## How it works
+
+```text
                  ┌────────────────────────────┐
                  │   GTK4 + libadwaita UI     │
                  │ audit·diagnose·resolve·fix │
@@ -126,66 +220,165 @@ Anything outside this table — `--env`, `--allow=`, exotic sockets — is displ
 
 The core is usable headless. `appcaps` is a CLI first and the GUI is a renderer over it — which keeps the logic testable and means the interesting part isn't trapped in a window.
 
-**Sources of truth**
+### Sources of truth
 
-- Flatpak:
+- **Flatpak**
   - `flatpak list --app --columns=application,name,version,installation,origin`
-  - `flatpak info --show-permissions <appid>` — declared permissions
-  - `~/.local/share/flatpak/overrides/<appid>` — user overrides (keyfile)
+  - `flatpak info --show-permissions <app-id>` — declared permissions
+  - `~/.local/share/flatpak/overrides/<app-id>` — user overrides (keyfile)
+  - `flatpak permission-show <app-id>` — portal camera permission
   - The live sandbox, for the probe
-- AUR (`bwrap` wrappers):
+- **AUR (`bwrap` wrappers)**
   - `pacman -Qm` — foreign/AUR package discovery
   - `~/.config/permishield/aur/<pkg>.conf` — per-package capability profile
   - `~/.local/bin/<bin>` — generated reversible `bwrap` wrapper scripts
 
-**The probe** is read-only and short-lived. It spawns a shell in the app's actual sandbox and looks:
+### Diagnosis layers
 
-```
-flatpak run --command=sh --devel <appid> -c 'ls /dev/input; ls /dev/hidraw*'
-```
+A plain probe answers *is the resource visible inside the sandbox?* PermiShield answers the more useful question: *which layer is actually blocking, and will a grant fix it?*
 
-`--devel` is often required for tools that live in the SDK rather than the runtime. If the app itself can't spawn a shell, the probe reports that honestly rather than pretending.
+- **Host** — does the device or path exist at all?
+- **udev** — is `/run/udev` visible to the app?
+- **Host access** — can your user open the node?
+- **Sandbox** — is it visible inside the app's actual sandbox?
+- **App/library** — can the app even notice a device plugged in after launch?
 
-`appcaps diagnose` wraps the probe in a layered model — host presence, `/run/udev`, whether your user can open the node, the sandbox, and the app/library hotplug caveat — so it can distinguish "the sandbox is blocking this" from "no grant will help" and from "the grant is already there; the app is the problem."
+The result is one of four verdicts: `FIXABLE`, `ALREADY ACCESSIBLE`, `NOT FIXABLE BY A GRANT`, or `INCONCLUSIVE`. The tool says "no grant will help" rather than pretending.
 
-## Stack
-
-**GTK4 + libadwaita, Rust (`gtk4-rs`).**
-
-- No WebKitGTK dependency, no JS stack, small footprint.
-- Distro and Flatpak packaging are routine; a system tool should install like one.
-- `gio` covers process spawning and file watching cleanly.
-
-**Not Tauri.** It buys a WebView runtime and a front-end toolchain for zero benefit — there is no web content here.
-
-## Build
+The sandbox probe is read-only and short-lived:
 
 ```bash
-cargo build --release          # appcaps core + CLI + GTK4 UI
-cargo test                     # unit + integration tests
-
-# CLI (appcaps)
-cargo run --bin appcaps -- list
-cargo run --bin appcaps -- show <app-id>
-cargo run --bin appcaps -- probe <app-id> [capability-id]
-cargo run --bin appcaps -- diagnose <app-id> [capability-id]
-cargo run --bin appcaps -- resolve <app-id> [capability-id]
-cargo run --bin appcaps -- grant <app-id> <capability-id> [--dry-run] [--coarse]
-cargo run --bin appcaps -- revoke <app-id> <capability-id> [--dry-run]
-
-# GTK4 + libadwaita UI
-cargo run
+flatpak run --command=sh --devel <app-id> -c 'ls /dev/input; ls /dev/hidraw*'
 ```
 
-Packaging files are in [packaging/](packaging/): an AUR `PKGBUILD` (`packaging/aur/PKGBUILD`) and a Flatpak manifest (`packaging/io.github.permishield.PermiShield.yml`).
+`--devel` is often required for tools that live in the SDK rather than the runtime. If the app cannot spawn a shell, the probe reports that honestly.
 
-## Testing
+## Design principles
 
-The capability table is the thing most likely to rot, so it gets tested against reality rather than against mocks:
+1. **Narrowest grant first.** Read the installed Flatpak version and choose the smallest flag it understands. Fall back to `--device=all` only when necessary, and say so.
+2. **Show the command before writing.** Every write renders the exact CLI command, precision, and caveats.
+3. **Every write is reversible.** Undo restores the exact pre-write override file and the previous portal camera state.
+4. **Never invent labels.** Unmapped permissions are shown raw and read-only.
+5. **No security scores, no launcher badges.** Show facts and consequences instead.
+6. **Restart is part of the fix.** Overrides do not apply to a running instance, so the UI always says so.
 
-- Install a fixture app per capability, apply the mapping, and assert the effective permissions by running the probe.
-- Assert every emitted flag exists in `flatpak override --help` for the pinned version — including the narrow `--device=input` / `--device=usb` flags.
-- Unit-test the version-gated resolver: modern Flatpak gets the narrow grant, older Flatpak falls back with an explicit note.
-- Golden tests for the declared-versus-override diff.
+## Scope and non-goals
 
-Scoped to what one person can maintain: a fixture suite, not a container matrix.
+**In:** Flatpak and Arch Linux AUR packages (`bwrap` wrappers). Six capabilities. Read-only audit, version-aware minimal grants, layered diagnosis, static overrides / `bwrap` profiles, and the sandbox probe.
+
+| Not doing | Why |
+| --- | --- |
+| Snap support | Structurally different model (plugs/slots, polkit, store-gated auto-connect). Unifying it honestly is a second product, not a feature. |
+| General portal management | A third, runtime consent model. The only portal integration is the camera permission needed by the camera capability. |
+| System-wide overrides | Requires polkit escalation for a case almost no user hits. User scope covers the actual problem. |
+| Launcher badges | Needs GNOME Shell or compositor patching. The badge lives in this app. |
+| Security scores | Scores get gamed and ignored. Show facts and consequences instead. |
+| A 150-row permission matrix | Six capabilities, done exactly, with everything else shown raw and read-only. |
+
+Cutting Snap and general portal support is part of the design argument: a tool that claims unified coverage and gets one backend subtly wrong is worse than a tool with a stated boundary.
+
+### How it differs
+
+Flatseal and the KDE permission KCM edit Flatpak permissions; they do not diagnose a running sandbox and do not choose a grant based on your Flatpak version. Bubblejail, SAM, and bubbler sandbox native and AppImage apps with `bwrap`; they do not unify Flatpak and AUR packages behind one headless core. PermiShield is the diagnostic layer plus the AUR path: it names the blocking layer, resolves the narrowest grant your system can honour, and says plainly when no grant can fix the problem.
+
+## Project layout
+
+```text
+.
+├── crates/appcaps/              # headless core + CLI
+│   ├── src/
+│   │   ├── capabilities.rs      # six capabilities + version-gated grants
+│   │   ├── grants.rs            # narrowest-grant resolver
+│   │   ├── diagnose.rs          # layered host → sandbox diagnosis
+│   │   ├── diff.rs              # declared vs effective permissions
+│   │   ├── flatpak.rs           # Flatpak backend
+│   │   ├── aur.rs               # AUR / bwrap backend
+│   │   ├── probe.rs             # host + sandbox probe
+│   │   ├── override_write.rs    # write plans, snapshots, undo
+│   │   ├── keyfile.rs           # Flatpak keyfile parser
+│   │   └── cli.rs               # appcaps CLI
+│   └── tests/                   # integration tests against real CLIs
+├── src/main.rs                  # GTK4 + libadwaita UI
+├── data/                        # desktop entry, AppStream metainfo, icon
+├── packaging/                   # Flatpak manifest, AUR PKGBUILD
+└── Cargo.toml
+```
+
+## Development
+
+```bash
+cargo build --release          # core + CLI + GTK4 UI
+cargo test --workspace         # unit + integration tests
+cargo fmt --check              # formatting
+cargo run                      # GTK4 UI
+cargo run --bin appcaps -- list
+```
+
+The tests deliberately use the real `flatpak` and `pacman` CLIs where it matters, plus golden fixtures for the permission diff. They require those tools on `PATH`.
+
+### Testing with real apps
+
+Small Flatpak fixtures that exercise each capability:
+
+| Area | App | Size | Why it is useful |
+| --- | --- | --- | --- |
+| Camera | `org.gnome.Snapshot` | 6.3 MB | Camera portal permission; declares `pulseaudio` and `dri` |
+| Microphone | `org.gnome.SoundRecorder` | 442 KB | Declares `sockets=pulseaudio` |
+| Files on host | `org.gnome.TextEditor` | 2.5 MB | Declares `filesystems=host` |
+| Gamepads | `org.DolphinEmu.dolphin-emu` | 55 MB | Declares `devices=all`; real controller demo |
+| USB / serial | `io.github.KangLin.SerialPortAssistant` | 4.9 MB | Declares `devices=all` but not `/dev/bus/usb`, so USB/serial starts ungranted |
+| AUR | `cbonsai-git` | tiny | Real `/usr/bin` binary; safe wrapper test |
+
+```bash
+flatpak install flathub \
+  org.gnome.SoundRecorder \
+  org.gnome.TextEditor \
+  io.github.KangLin.SerialPortAssistant \
+  org.DolphinEmu.dolphin-emu
+```
+
+The in-sandbox probe needs the app's SDK because it uses `flatpak run --devel`. For the GNOME apps above:
+
+```bash
+flatpak install flathub org.gnome.Sdk//51
+```
+
+Without the SDK, `appcaps diagnose` reports `INCONCLUSIVE` and the host-layer findings still work.
+
+## Packaging
+
+The repository ships distribution metadata:
+
+- Desktop entry: [`data/io.github.permishield.PermiShield.desktop`](data/io.github.permishield.PermiShield.desktop)
+- AppStream metainfo: [`data/io.github.permishield.PermiShield.metainfo.xml`](data/io.github.permishield.PermiShield.metainfo.xml)
+- Scalable icon: [`data/icons/hicolor/scalable/apps/io.github.permishield.PermiShield.svg`](data/icons/hicolor/scalable/apps/io.github.permishield.PermiShield.svg)
+- Flatpak manifest: [`packaging/io.github.permishield.PermiShield.yml`](packaging/io.github.permishield.PermiShield.yml)
+- AUR `PKGBUILD`: [`packaging/aur/PKGBUILD`](packaging/aur/PKGBUILD)
+
+Validate the desktop metadata with:
+
+```bash
+desktop-file-validate data/io.github.permishield.PermiShield.desktop
+appstreamcli validate --no-net data/io.github.permishield.PermiShield.metainfo.xml
+```
+
+The included packaging files are ready for packagers; no binary packages are published yet.
+
+## Contributing
+
+Issues and pull requests are welcome.
+
+- Run `cargo test --workspace` before sending a change.
+- Keep logic in the `appcaps` core, not in the GTK layer.
+- Never invent a friendly label for a permission the tool cannot back.
+- Add tests against real CLI output or fixtures, not mocks.
+
+## License
+
+PermiShield is licensed under the **GNU Lesser General Public License v2.1 or later** (LGPL-2.1-or-later). See the [GNU LGPL 2.1 text](https://www.gnu.org/licenses/old-licenses/lgpl-2.1.html) and the license metadata in [`Cargo.toml`](Cargo.toml).
+
+## Related projects
+
+- [Flatseal](https://github.com/tchx84/Flatseal) — Flatpak permission editor.
+- [flatpak-kcm](https://invent.kde.org/plasma/flatpak-kcm) — KDE's Flatpak permission settings module.
+- [Bubblejail](https://github.com/igo95862/bubblejail) — bwrap-based sandboxing for native apps.
