@@ -190,7 +190,9 @@ fn cmd_resolve(app_id: &str, cap_filter: Option<&str>) -> Result<(), String> {
     let version = detect_flatpak_version();
     match version {
         Some(v) => println!("Detected Flatpak {v}.\n"),
-        None => println!("Could not detect the Flatpak version; grants will use a safe fallback.\n"),
+        None => {
+            println!("Could not detect the Flatpak version; grants will use a safe fallback.\n")
+        }
     }
 
     for cap in selected_capabilities(cap_filter)? {
@@ -216,7 +218,11 @@ fn cmd_resolve(app_id: &str, cap_filter: Option<&str>) -> Result<(), String> {
                 None => true,
                 Some(min) => version.map(|v| v >= min).unwrap_or(false),
             };
-            let marker = if opt.label == res.option.label { "*" } else { " " };
+            let marker = if opt.label == res.option.label {
+                "*"
+            } else {
+                " "
+            };
             let requirement = opt
                 .min_flatpak
                 .map(|m| format!("needs Flatpak >= {m}"))
@@ -225,7 +231,11 @@ fn cmd_resolve(app_id: &str, cap_filter: Option<&str>) -> Result<(), String> {
                 "    {marker} {:<38} {:<26} {}",
                 opt.flags.join(" "),
                 requirement,
-                if available { "available" } else { "unavailable" }
+                if available {
+                    "available"
+                } else {
+                    "unavailable"
+                }
             );
         }
         println!(
@@ -244,10 +254,7 @@ fn cmd_diagnose(app_id: &str, cap_filter: Option<&str>) -> Result<(), String> {
         let Some(diag) = diagnose_capability(backend, app_id, cap.id) else {
             continue;
         };
-        println!(
-            "── {} ({}) ──",
-            diag.capability_name, diag.capability_id
-        );
+        println!("── {} ({}) ──", diag.capability_name, diag.capability_id);
         for finding in &diag.findings {
             println!(
                 "  [{:<11}] {:<9} {}",

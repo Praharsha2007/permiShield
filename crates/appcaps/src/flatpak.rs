@@ -19,10 +19,7 @@ pub struct FlatpakApp {
 /// Errors returned by the Flatpak CLI / filesystem backend.
 #[derive(Debug)]
 pub enum BackendError {
-    CommandFailed {
-        command: String,
-        message: String,
-    },
+    CommandFailed { command: String, message: String },
     Io(std::io::Error),
 }
 

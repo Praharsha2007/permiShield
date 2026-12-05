@@ -10,7 +10,9 @@ use crate::capabilities::{CAPABILITIES, Precision};
 use crate::diff::{AppAudit, CapabilityState, CapabilityStatus, RawOrigin, RawPermission};
 use crate::flatpak::BackendError;
 use crate::keyfile::Keyfile;
-use crate::probe::{ProbeReport, ProbeVerdict, classify_sandbox_output, probe_host, sandbox_shell_for};
+use crate::probe::{
+    ProbeReport, ProbeVerdict, classify_sandbox_output, probe_host, sandbox_shell_for,
+};
 
 /// Metadata for an installed AUR / foreign Arch package (`pacman -Qm`).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -433,11 +435,7 @@ pub struct AurSnapshot {
     pub previous_wrapper: Option<String>,
 }
 
-pub fn plan_aur_toggle(
-    pkg: &str,
-    cap_id: &str,
-    enable: bool,
-) -> Result<AurOverridePlan, String> {
+pub fn plan_aur_toggle(pkg: &str, cap_id: &str, enable: bool) -> Result<AurOverridePlan, String> {
     let Some(cap) = CAPABILITIES.iter().find(|c| c.id == cap_id) else {
         return Err(format!("Unknown capability id: {cap_id}"));
     };

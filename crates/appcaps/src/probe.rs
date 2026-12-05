@@ -129,7 +129,10 @@ pub fn probe_host(capability_id: &str) -> (bool, String) {
             if videos.is_empty() {
                 (false, "No /dev/video* devices found on host.".to_string())
             } else {
-                (true, format!("Host has {} ({}).", videos.len(), videos.join(", ")))
+                (
+                    true,
+                    format!("Host has {} ({}).", videos.len(), videos.join(", ")),
+                )
             }
         }
         "usb-serial" => {
@@ -152,9 +155,10 @@ pub fn probe_host(capability_id: &str) -> (bool, String) {
             }
         }
         "files-home" => match env::var_os("HOME") {
-            Some(home) if Path::new(&home).is_dir() => {
-                (true, format!("Host HOME directory exists ({}).", home.to_string_lossy()))
-            }
+            Some(home) if Path::new(&home).is_dir() => (
+                true,
+                format!("Host HOME directory exists ({}).", home.to_string_lossy()),
+            ),
             _ => (false, "Host HOME directory is not available.".to_string()),
         },
         "files-host" => {
@@ -246,7 +250,10 @@ pub fn classify_sandbox_output(
 
 /// Probe a single capability for `app_id`: host first, then inside the live sandbox.
 pub fn probe_capability(app_id: &str, capability_id: &str) -> ProbeReport {
-    let Some(spec) = PROBE_SPECS.iter().find(|s| s.capability_id == capability_id) else {
+    let Some(spec) = PROBE_SPECS
+        .iter()
+        .find(|s| s.capability_id == capability_id)
+    else {
         return ProbeReport {
             capability_id: "unknown",
             host_detail: format!("Unknown capability: {capability_id}"),

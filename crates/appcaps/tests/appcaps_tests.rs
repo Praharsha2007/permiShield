@@ -5,12 +5,12 @@ use appcaps::aur::{
     AurProfile, AurSnapshot, build_bwrap_args, list_aur_packages, parse_pacman_qm,
     render_wrapper_script, restore_aur_snapshot,
 };
+use appcaps::capabilities::FlatpakVersion;
 use appcaps::capabilities::{CAPABILITIES, Precision};
 use appcaps::diff::{CapabilityState, RawOrigin, diff_permissions};
 use appcaps::flatpak::{list_apps, parse_app_list};
-use appcaps::keyfile::Keyfile;
-use appcaps::capabilities::FlatpakVersion;
 use appcaps::grants::detect_flatpak_version;
+use appcaps::keyfile::Keyfile;
 use appcaps::override_write::{
     OverrideSnapshot, plan_capability_grant_minimal, plan_capability_toggle,
     restore_override_snapshot,
@@ -47,8 +47,7 @@ fn all_minimal_grant_flags_exist_in_flatpak_override_help() {
 fn minimal_grant_plan_matches_version_resolution() {
     let version = detect_flatpak_version();
     for cap in CAPABILITIES {
-        let (plan, resolution) =
-            plan_capability_grant_minimal("org.example.App", cap.id).unwrap();
+        let (plan, resolution) = plan_capability_grant_minimal("org.example.App", cap.id).unwrap();
         assert_eq!(resolution.capability_id, cap.id);
         assert!(
             plan.command_display.contains(&resolution.flags().join(" ")),
@@ -266,8 +265,7 @@ fn probe_classification_distinguishes_host_missing_blocked_accessible_and_unavai
 
 #[test]
 fn plan_capability_toggle_renders_exact_commands_and_shared_note() {
-    let grant_gamepads =
-        plan_capability_toggle("org.godotengine.Godot", "gamepads", true).unwrap();
+    let grant_gamepads = plan_capability_toggle("org.godotengine.Godot", "gamepads", true).unwrap();
     assert_eq!(
         grant_gamepads.command_display,
         "flatpak override --user --device=all org.godotengine.Godot"
@@ -293,10 +291,8 @@ fn plan_capability_toggle_renders_exact_commands_and_shared_note() {
 
 #[test]
 fn restore_override_snapshot_reverts_existing_and_absent_files() {
-    let temp_dir = std::env::temp_dir().join(format!(
-        "appcaps_snapshot_test_{}",
-        std::process::id()
-    ));
+    let temp_dir =
+        std::env::temp_dir().join(format!("appcaps_snapshot_test_{}", std::process::id()));
     fs::create_dir_all(&temp_dir).unwrap();
 
     // Case 1: file previously existed
@@ -353,8 +349,15 @@ fn aur_profile_bwrap_args_and_snapshot_restore() {
     assert!(!profile.is_granted("camera"));
 
     let args = build_bwrap_args(&profile, "/usr/bin/godot");
-    assert!(args.windows(3).any(|w| w == ["--dev-bind-try", "/dev/input", "/dev/input"]));
-    assert!(!args.windows(3).any(|w| w == ["--dev-bind-try", "/dev/video0", "/dev/video0"]));
+    assert!(
+        args.windows(3)
+            .any(|w| w == ["--dev-bind-try", "/dev/input", "/dev/input"])
+    );
+    assert!(
+        !args
+            .windows(3)
+            .any(|w| w == ["--dev-bind-try", "/dev/video0", "/dev/video0"])
+    );
 
     let script = render_wrapper_script(&profile, "/usr/bin/godot");
     assert!(script.starts_with("#!/bin/sh\n"));

@@ -9,11 +9,11 @@
 use std::fs::File;
 use std::path::{Path, PathBuf};
 
+use crate::BackendKind;
 use crate::aur::probe_aur_capability;
 use crate::capabilities::{CapabilityDef, capability};
 use crate::grants::{GrantResolution, detect_flatpak_version, resolve_grant};
 use crate::probe::{ProbeReport, ProbeVerdict, probe_capability, probe_host};
-use crate::BackendKind;
 
 /// Status of one layer in the diagnosis stack.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -153,7 +153,7 @@ fn check_host_readable(paths: &[PathBuf]) -> (LayerStatus, String) {
                 return (
                     LayerStatus::Ok,
                     format!("Your user can open {}.", path.display()),
-                )
+                );
             }
             Err(err) if err.kind() == std::io::ErrorKind::PermissionDenied => {
                 return (
@@ -162,7 +162,7 @@ fn check_host_readable(paths: &[PathBuf]) -> (LayerStatus, String) {
                         "Permission denied opening {} (check group membership or udev rules).",
                         path.display()
                     ),
-                )
+                );
             }
             Err(_) => continue,
         }
@@ -225,11 +225,7 @@ fn probe_for(backend: BackendKind, app_id: &str, cap: &CapabilityDef) -> ProbeRe
 }
 
 /// Diagnose one capability across every layer. Returns `None` for an unknown id.
-pub fn diagnose_capability(
-    backend: BackendKind,
-    app_id: &str,
-    cap_id: &str,
-) -> Option<Diagnosis> {
+pub fn diagnose_capability(backend: BackendKind, app_id: &str, cap_id: &str) -> Option<Diagnosis> {
     let cap = capability(cap_id)?;
     let mut findings = Vec::new();
 
@@ -342,10 +338,8 @@ mod tests {
 
     #[test]
     fn readable_temp_file_reports_ok_and_missing_reports_not_applicable() {
-        let path = std::env::temp_dir().join(format!(
-            "appcaps_diag_readable_{}",
-            std::process::id()
-        ));
+        let path =
+            std::env::temp_dir().join(format!("appcaps_diag_readable_{}", std::process::id()));
         std::fs::write(&path, b"x").unwrap();
         let (status, _) = check_host_readable(std::slice::from_ref(&path));
         assert_eq!(status, LayerStatus::Ok);

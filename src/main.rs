@@ -3,9 +3,7 @@ use std::rc::Rc;
 use std::sync::mpsc;
 use std::time::Duration;
 
-use appcaps::aur::{
-    apply_aur_plan, plan_aur_toggle, restore_aur_snapshot,
-};
+use appcaps::aur::{apply_aur_plan, plan_aur_toggle, restore_aur_snapshot};
 use appcaps::cli::{origin_label, state_label};
 use appcaps::diagnose::{Verdict, diagnose_capability};
 use appcaps::diff::{AppAudit, CapabilityState, RawOrigin};
@@ -277,8 +275,10 @@ fn show_confirm_dialog(
     let app_clone = app.clone();
     let window_clone = window.clone();
 
-    dialog.choose(window, None::<&gtk4::gio::Cancellable>, move |response| {
-        match response.as_str() {
+    dialog.choose(
+        window,
+        None::<&gtk4::gio::Cancellable>,
+        move |response| match response.as_str() {
             "copy" => {
                 if let Some(display) = gtk4::gdk::Display::default() {
                     display.clipboard().set_text(&cmd_text);
@@ -298,9 +298,7 @@ fn show_confirm_dialog(
                             );
                         }
                         let toast = adw::Toast::builder()
-                            .title(
-                                "Override applied. Restart the app for changes to take effect.",
-                            )
+                            .title("Override applied. Restart the app for changes to take effect.")
                             .button_label("Undo")
                             .timeout(8)
                             .build();
@@ -392,8 +390,8 @@ fn show_confirm_dialog(
                 },
             },
             _ => {}
-        }
-    });
+        },
+    );
 }
 
 fn populate_detail_box(
@@ -592,7 +590,9 @@ fn populate_detail_box(
     // Unmapped permissions (raw, read-only)
     let raw_group = adw::PreferencesGroup::builder()
         .title("Unmapped Permissions (Raw, Read-Only)")
-        .description("Displayed verbatim from manifest and override/profile files. No invented labels.")
+        .description(
+            "Displayed verbatim from manifest and override/profile files. No invented labels.",
+        )
         .build();
 
     if audit.raw_permissions.is_empty() {
@@ -610,7 +610,11 @@ fn populate_detail_box(
         for (category, items) in grouped {
             let expander = adw::ExpanderRow::builder()
                 .title(category.label())
-                .subtitle(format!("{} {}", items.len(), if items.len() == 1 { "entry" } else { "entries" }))
+                .subtitle(format!(
+                    "{} {}",
+                    items.len(),
+                    if items.len() == 1 { "entry" } else { "entries" }
+                ))
                 .expanded(true)
                 .build();
 
@@ -679,7 +683,9 @@ fn build_ui(app: &adw::Application) {
     let select_page = adw::StatusPage::builder()
         .icon_name("security-medium-symbolic")
         .title("Select an App")
-        .description("Choose a Flatpak or AUR app from the sidebar to audit or sandbox its permissions.")
+        .description(
+            "Choose a Flatpak or AUR app from the sidebar to audit or sandbox its permissions.",
+        )
         .build();
     stack.add_named(&select_page, Some("select"));
 

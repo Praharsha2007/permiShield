@@ -45,7 +45,10 @@ pub fn parse_flatpak_version(text: &str) -> Option<FlatpakVersion> {
         let (Ok(major), Ok(minor)) = (major_str.parse::<u32>(), minor_str.parse::<u32>()) else {
             continue;
         };
-        let patch = parts.next().and_then(|p| p.parse::<u32>().ok()).unwrap_or(0);
+        let patch = parts
+            .next()
+            .and_then(|p| p.parse::<u32>().ok())
+            .unwrap_or(0);
         return Some(FlatpakVersion::new(major, minor, patch));
     }
     None
@@ -71,10 +74,7 @@ fn option_available(option: &GrantOption, version: Option<FlatpakVersion>) -> bo
 ///
 /// `options` is ordered narrowest-first, so we take the first eligible one.
 /// If the version is unknown, the safe broadest by-version path is used.
-pub fn resolve_grant(
-    cap: &CapabilityDef,
-    version: Option<FlatpakVersion>,
-) -> GrantResolution {
+pub fn resolve_grant(cap: &CapabilityDef, version: Option<FlatpakVersion>) -> GrantResolution {
     let options = cap.minimal_grants;
     debug_assert!(!options.is_empty(), "capability must define a grant option");
 
@@ -114,7 +114,10 @@ pub fn resolve_grant(
         let version_text = version
             .map(|v| format!("Flatpak {v}"))
             .unwrap_or_else(|| "this system".to_string());
-        format!("Smallest grant that works on {version_text}: {}.", option.label)
+        format!(
+            "Smallest grant that works on {version_text}: {}.",
+            option.label
+        )
     };
 
     GrantResolution {
@@ -182,10 +185,7 @@ mod tests {
         assert!(!modern.fallback);
 
         let old = resolve_grant(cap, Some(FlatpakVersion::new(1, 15, 0)));
-        assert_eq!(
-            old.flags(),
-            &["--device=all", "--filesystem=/dev/bus/usb"]
-        );
+        assert_eq!(old.flags(), &["--device=all", "--filesystem=/dev/bus/usb"]);
         assert!(old.fallback);
     }
 

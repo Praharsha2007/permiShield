@@ -11,7 +11,9 @@ pub mod probe;
 
 use aur::{AurPackage, inspect_aur_package, list_aur_packages};
 use diff::{AppAudit, diff_permissions};
-use flatpak::{BackendError, FlatpakApp, list_apps, read_declared_permissions, read_override_keyfile};
+use flatpak::{
+    BackendError, FlatpakApp, list_apps, read_declared_permissions, read_override_keyfile,
+};
 
 /// Backend source for an application/package.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -75,11 +77,7 @@ pub fn inspect_app(app_id: &str) -> Result<AppAudit, BackendError> {
     let declared = read_declared_permissions(app_id)?;
     let global_override = read_override_keyfile("global")?;
     let user_override = read_override_keyfile(app_id)?;
-    let mut audit = diff_permissions(
-        &declared,
-        global_override.as_ref(),
-        user_override.as_ref(),
-    );
+    let mut audit = diff_permissions(&declared, global_override.as_ref(), user_override.as_ref());
     if flatpak::read_portal_camera_permission(app_id).as_deref() == Some("yes") {
         if let Some(cam) = audit.capabilities.iter_mut().find(|c| c.def.id == "camera") {
             if !matches!(

@@ -113,7 +113,10 @@ pub fn plan_capability_toggle(
     };
 
     let flags: Vec<String> = if enable {
-        cap.override_flags.iter().map(|f| (*f).to_string()).collect()
+        cap.override_flags
+            .iter()
+            .map(|f| (*f).to_string())
+            .collect()
     } else {
         cap.override_flags.iter().map(|f| negate_flag(f)).collect()
     };
@@ -226,7 +229,13 @@ pub fn restore_override_snapshot(snapshot: &OverrideSnapshot) -> Result<(), Back
         match &snapshot.previous_portal_camera {
             Some(perm) => {
                 let _ = Command::new("flatpak")
-                    .args(["permission-set", "devices", "camera", &snapshot.app_id, perm])
+                    .args([
+                        "permission-set",
+                        "devices",
+                        "camera",
+                        &snapshot.app_id,
+                        perm,
+                    ])
                     .output();
             }
             None => {
