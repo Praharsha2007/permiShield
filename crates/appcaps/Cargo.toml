@@ -1,0 +1,10 @@
+[package]
+name = "appcaps"
+version = "0.1.0"
+edition = "2024"
+description = "Headless Flatpak capability audit and diagnosis core + CLI"
+license = "LGPL-2.1-or-later"
+
+[[bin]]
+name = "appcaps"
+path = "src/main.rs"
